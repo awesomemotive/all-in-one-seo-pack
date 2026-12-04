@@ -4,7 +4,7 @@ Tags: SEO, AI, schema, XML Sitemap, redirect
 Tested up to: 7.2
 Requires at least: 5.7
 Requires PHP: 7.4
-Stable tag: 5.0.6.1
+Stable tag: 5.0.6.2
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.txt
 
@@ -192,6 +192,10 @@ AIOSEO&reg; is a registered trademark of Semper Plugins LLC. When writing about 
 
 == Changelog ==
 
+**New in Version 5.0.6.2**
+
+- Fixed: Improved security protections for notifications.
+
 **New in Version 5.0.6.1**
 
 - Fixed: Google Search Console no longer reports an "Invalid XML tag" error for sitemaps.
@@ -242,11 +246,6 @@ AIOSEO&reg; is a registered trademark of Semper Plugins LLC. When writing about 
 - Fixed: The Link Assistant Link Report could show a blank page when opened right after saving Settings.
 - Fixed: "Learn More" links in the admin now open in a new tab.
 - Fixed: Improved security protections in the admin interface and the AI bulk content generator.
-
-**New in Version 5.0.5.1**
-
-- Fixed: Improved security protections for breadcrumb labels.
-- Fixed: Improved security protections for the redirect log search in the Abilities API.
 
 **See our [changelog on aioseo.com](https://aioseo.com/changelog/?utm_source=wprepo&utm_medium=link&utm_campaign=aioseo) for previous releases.**
 
@@ -323,6 +322,6 @@ AIOSEO can easily help you get your sitemaps listed inside Google Search Console
 
 == Upgrade Notice ==
 
-= 5.0.6.1 =
+= 5.0.6.2 =
 
 This update adds major improvements and bug fixes.

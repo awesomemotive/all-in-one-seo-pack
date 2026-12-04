@@ -22,7 +22,7 @@
 
 				<div
 					class="notification-content"
-					v-safe-html="sanitizeRemoteMarkup(notification.content)"
+					v-safe-html="sanitizeNotificationMarkup(notification.content)"
 				/>
 
 				<div class="actions">
@@ -76,7 +76,7 @@ import {
 } from '@/vue/utils/date'
 
 import { useUrl } from '@/vue/composables/Url'
-import { sanitizeRemoteMarkup, stripMarkup } from '@/vue/utils/strings'
+import { sanitizeNotificationMarkup, stripMarkup } from '@/vue/utils/strings'
 
 import BaseButton from '@/vue/components/common/base/Button'
 import SvgCircleCheck from '@/vue/components/common/svg/circle/Check'
@@ -109,7 +109,7 @@ export default {
 			getTarget,
 			notificationsStore : useNotificationsStore(),
 			processButtonClick,
-			sanitizeRemoteMarkup,
+			sanitizeNotificationMarkup,
 			stripMarkup
 		}
 	},

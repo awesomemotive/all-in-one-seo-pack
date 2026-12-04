@@ -95,6 +95,10 @@ class NotificationsService {
 			->run()
 			->result();
 
-		return json_decode( wp_json_encode( $rows ), true ) ?: [];
+		$rows = json_decode( wp_json_encode( $rows ), true ) ?: [];
+
+		return array_map( function ( $row ) {
+			return empty( $row['notification_id'] ) ? $row : Models\Notification::sanitizeRemoteFields( $row );
+		}, $rows );
 	}
 }

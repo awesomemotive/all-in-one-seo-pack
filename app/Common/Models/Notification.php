@@ -96,6 +96,48 @@ class Notification extends Model {
 	];
 
 	/**
+	 * The tags and attributes allowed in remote notification content.
+	 *
+	 * @since 5.0.6.2
+	 *
+	 * @var array
+	 */
+	private static $remoteAllowedHtml = [
+		'p'      => [ 'class' => true ],
+		'br'     => [],
+		'strong' => [ 'class' => true ],
+		'b'      => [ 'class' => true ],
+		'em'     => [ 'class' => true ],
+		'i'      => [ 'class' => true ],
+		'ul'     => [ 'class' => true ],
+		'ol'     => [ 'class' => true ],
+		'li'     => [ 'class' => true ],
+		'span'   => [ 'class' => true ],
+		'a'      => [
+			'href'   => true,
+			'target' => true,
+			'rel'    => true,
+			'class'  => true
+		],
+		'img'    => [
+			'src'    => true,
+			'alt'    => true,
+			'class'  => true,
+			'width'  => true,
+			'height' => true
+		]
+	];
+
+	/**
+	 * The notification types a remote notification can have.
+	 *
+	 * @since 5.0.6.2
+	 *
+	 * @var array
+	 */
+	private static $remoteTypes = [ 'info', 'success', 'warning', 'error' ];
+
+	/**
 	 * Per-request cache of all notification records, keyed by ID.
 	 * null = not yet loaded; array = loaded (may be empty).
 	 *
@@ -516,9 +558,137 @@ class Notification extends Model {
 				}
 			}
 
-			$remainingNotifications[] = $notification;
+			$remainingNotifications[] = self::sanitizeStoredRemoteNotification( $notification );
 		}
 
 		return $remainingNotifications;
+	}
+
+	/**
+	 * Returns a sanitized copy of a stored notification if it came from the remote feed.
+	 *
+	 * @since 5.0.6.2
+	 *
+	 * @param  Notification $notification The notification.
+	 * @return Notification               The (sanitized) notification.
+	 */
+	private static function sanitizeStoredRemoteNotification( $notification ) {
+		if ( empty( $notification->notification_id ) ) {
+			return $notification;
+		}
+
+		$fields = [];
+		foreach ( [ 'title', 'content', 'type', 'level', 'start', 'end', 'button1_label', 'button1_action', 'button2_label', 'button2_action' ] as $field ) {
+			$fields[ $field ] = $notification->$field;
+		}
+
+		// Clone so the shared instances are not changed.
+		$notification = clone $notification;
+		foreach ( self::sanitizeRemoteFields( $fields ) as $field => $value ) {
+			$notification->$field = $value;
+		}
+
+		return $notification;
+	}
+
+	/**
+	 * Sanitizes the fields of a notification from the remote feed.
+	 *
+	 * @since 5.0.6.2
+	 *
+	 * @param  array $fields The notification fields, keyed by column name.
+	 * @return array         The sanitized fields.
+	 */
+	public static function sanitizeRemoteFields( $fields ) {
+		foreach ( $fields as $field => $value ) {
+			switch ( $field ) {
+				case 'title':
+					$fields[ $field ] = is_scalar( $value ) ? sanitize_text_field( (string) $value ) : '';
+					break;
+				case 'content':
+					$fields[ $field ] = is_scalar( $value ) ? self::sanitizeRemoteContent( (string) $value ) : '';
+					break;
+				case 'type':
+					$fields[ $field ] = in_array( $value, self::$remoteTypes, true ) ? $value : 'info';
+					break;
+				case 'level':
+					$fields[ $field ] = is_array( $value )
+						? array_values( array_map( 'sanitize_text_field', array_filter( $value, 'is_scalar' ) ) )
+						: sanitize_text_field( (string) $value );
+					break;
+				case 'start':
+				case 'end':
+					$isValid          = is_string( $value ) && preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $value ) && false !== strtotime( $value );
+					$fields[ $field ] = $isValid ? $value : null;
+					break;
+				case 'button1_label':
+				case 'button2_label':
+					$label            = is_scalar( $value ) ? sanitize_text_field( (string) $value ) : '';
+					$fields[ $field ] = '' !== $label ? $label : null;
+					break;
+				case 'button1_action':
+				case 'button2_action':
+					// Only links to our own site, so the internal "http://action#" and "http://route#" forms can't come from the feed.
+					$url              = is_string( $value ) && preg_match( '#^https?://#i', trim( $value ) ) ? esc_url_raw( trim( $value ), [ 'http', 'https' ] ) : '';
+					$fields[ $field ] = '' !== $url && self::isRemoteButtonHost( $url ) ? $url : null;
+					break;
+			}
+		}
+
+		return $fields;
+	}
+
+	/**
+	 * Checks whether a remote button URL points to aioseo.com or one of its subdomains.
+	 *
+	 * @since 5.0.6.2
+	 *
+	 * @param  string $url The URL.
+	 * @return bool        Whether the host is allowed.
+	 */
+	private static function isRemoteButtonHost( $url ) {
+		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+
+		return 'aioseo.com' === $host || '.aioseo.com' === substr( $host, -11 );
+	}
+
+	/**
+	 * Sanitizes the HTML content of a remote notification.
+	 *
+	 * NOTE: kses protocols apply to every URL attribute, so data: URIs are allowed there and then removed again from everything but image sources.
+	 *
+	 * @since 5.0.6.2
+	 *
+	 * @param  string $content The content.
+	 * @return string          The sanitized content.
+	 */
+	private static function sanitizeRemoteContent( $content ) {
+		$protocols = [ 'http', 'https', 'mailto', 'data' ];
+		$content   = wp_kses( $content, self::$remoteAllowedHtml, $protocols );
+
+		$content = preg_replace_callback( '/<(a|img)\b([^>]*)>/i', function ( $matches ) use ( $protocols ) {
+			$isImage    = 'img' === strtolower( $matches[1] );
+			$attributes = [];
+			foreach ( wp_kses_hair( $matches[2], $protocols ) as $attribute ) {
+				$name  = strtolower( $attribute['name'] );
+				$value = trim( $attribute['value'] );
+
+				if ( ! $isImage && 'href' === $name && ! preg_match( '#^(https?|mailto):#i', $value ) ) {
+					continue;
+				}
+
+				if ( $isImage && 'src' === $name && ! preg_match( '#^(https?://|data:image/(png|jpeg|gif|webp|svg\+xml);base64,[a-z0-9+/]++={0,2}$)#i', $value ) ) {
+					continue;
+				}
+
+				$attributes[] = $attribute['whole'];
+			}
+
+			$slash = '/' === substr( rtrim( $matches[2] ), -1 ) ? ' /' : '';
+
+			return '<' . $matches[1] . ( $attributes ? ' ' . implode( ' ', $attributes ) : '' ) . $slash . '>';
+		}, $content );
+
+		return is_string( $content ) ? $content : '';
 	}
 }

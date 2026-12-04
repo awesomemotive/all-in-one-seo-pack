@@ -107,6 +107,27 @@ export const sanitizeRemoteMarkup = (string) => {
 }
 
 /**
+ * Sanitizes the content of a notification from our remote feed before it is rendered.
+ *
+ * NOTE: Mirrors the PHP allowlist in the Notification models. DOMPurify only allows data: URIs on img here.
+ *
+ * @param   {string} string The markup to sanitize.
+ * @returns {string}        Returns the sanitized markup.
+ */
+export const sanitizeNotificationMarkup = (string) => {
+	if (!isString(string)) {
+		return ''
+	}
+
+	return DOMPurify.sanitize(string, {
+		ALLOWED_TAGS : [ 'p', 'br', 'strong', 'b', 'em', 'i', 'ul', 'ol', 'li', 'span', 'a', 'img' ],
+		ALLOWED_ATTR : [ 'href', 'target', 'rel', 'class', 'src', 'alt', 'width', 'height' ],
+		FORBID_TAGS  : [ 'style', 'form', 'input', 'button', 'textarea', 'select', 'option', 'iframe', 'object', 'embed' ],
+		FORBID_ATTR  : [ 'style' ]
+	})
+}
+
+/**
  * Escapes a string so that it is rendered as text when it is inserted into markup.
  *
  * NOTE: Entities are decoded first so that an already encoded string doesn't end up double escaped.

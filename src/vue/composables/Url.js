@@ -1,5 +1,7 @@
 import { ref } from 'vue'
 
+import { sanitizeUrl } from '@/vue/utils/strings'
+
 import {
 	useNotificationsStore,
 	useRootStore
@@ -22,7 +24,10 @@ export const useUrl = () => {
 			const rootStore = useRootStore()
 			url = rootStore.aioseo.urls.aio.dashboard.replace('page=aioseo', `page=${actionArrayParts[0]}#/${actionArrayParts[1]}`)
 		}
-		return url
+
+		// Button URLs can come from the remote feed, so a javascript: or data: URL must not reach the href.
+		// Only the scheme check is used, since sanitizeUrl() also entity-encodes the query string.
+		return '#' === sanitizeUrl(url) ? '#' : url
 	}
 
 	const getTarget = (action) => {
@@ -59,6 +64,9 @@ export const useUrl = () => {
 		const pattern = /[^#?]*/gm
 		const matches = action.match(pattern)
 		const slug    = matches[2]
+		if (!slug || /\.\.|%2e/i.test(slug)) {
+			return
+		}
 
 		const notificationsStore = useNotificationsStore()
 		notificationsStore.processButtonAction(slug)

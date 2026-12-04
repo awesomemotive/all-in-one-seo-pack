@@ -257,6 +257,8 @@ namespace AIOSEO\Plugin {
 			$this->migrationRunner->register( new Common\Main\Migrations\Definitions\DropLegacyOgImageDimensionColumns() );
 			$this->migrationRunner->register( new Common\Main\Migrations\Definitions\ClearDuplicateCanonicalUrls() );
 			$this->migrationRunner->register( new Common\Main\Migrations\Definitions\ReopenDefaultTaglineCheck() );
+			$this->migrationRunner->register( new Common\Main\Migrations\Definitions\PurgeNotifications() );
+			$this->migrationRunner->register( new Common\Main\Migrations\Definitions\CleanMiscellaneousVerification() );
 			if ( $this->pro ) {
 				$this->migrationRunner->register( new Pro\Main\Migrations\Definitions\AddUploadFilesCapability() );
 				$this->migrationRunner->register( new Pro\Main\Migrations\Definitions\AddTruSeoTermColumns() );
