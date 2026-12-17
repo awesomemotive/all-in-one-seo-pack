@@ -115,6 +115,7 @@ export default {
 					// for free inside getNativeBlockText; here it is explicit.
 					html     : normalizeWhitespaces(stream.text),
 					skipped  : stream.skipped,
+					breaks   : stream.breaks,
 					getNode  : () => node
 				}
 			})

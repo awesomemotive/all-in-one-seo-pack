@@ -1519,6 +1519,24 @@ class Database {
 	}
 
 	/**
+	 * Adds a raw ON DUPLICATE clause.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @return Database Returns the Database class which can be method chained for more query building.
+	 */
+	public function onDuplicateRaw() {
+		$args = (array) func_get_args();
+		if ( count( $args ) === 1 && is_array( $args[0] ) ) {
+			$args = $args[0];
+		}
+
+		$this->onDuplicate = array_merge( $this->onDuplicate, $args );
+
+		return $this;
+	}
+
+	/**
 	 * Set the output for the query.
 	 *
 	 * @since 4.0.0
@@ -1584,6 +1602,11 @@ class Database {
 		) {
 			$this->result          = $this->cache[ $cacheTableName ][ $queryHash ][ $return ];
 			$this->servedFromCache = true;
+
+			// Otherwise the query's output type leaks into the next execute(), which doesn't call start().
+			if ( $reset ) {
+				$this->reset();
+			}
 
 			return $this;
 		}

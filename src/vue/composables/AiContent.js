@@ -123,18 +123,31 @@ export const useAiContent = () => {
 			label           : __('Nano Banana 2', td),
 			value           : 'gemini-3.1-flash-image',
 			description     : __('Google\'s state-of-the-art image model. Excels at photorealism, accurate in-image text, and creative edits.', td),
-			badge           : { text: __('New', td), color: 'green' },
 			supportsQuality : false,
 			flatCost        : 1000
 		},
 		{
-			label           : __('GPT Image 2', td),
-			value           : 'gpt-image-2',
-			description     : __('OpenAI\'s state-of-the-art model with precise text rendering and high-fidelity output.', td),
-			badge           : { text: __('Updated', td), color: 'blue' },
+			label           : __('GPT Image 2.6 Flare', td),
+			value           : 'gpt-image-2.6-flare',
+			description     : __('OpenAI\'s fastest image model. Generates high-quality images in a few seconds.', td),
+			badge           : { text: __('New', td), color: 'green' },
+			supportsQuality : true
+		},
+		{
+			label           : __('GPT Image 2.6 Sunburst', td),
+			value           : 'gpt-image-2.6-sunburst',
+			description     : __('OpenAI\'s most detailed image model. Slower, built for complex scenes and precise edits.', td),
+			badge           : { text: __('New', td), color: 'green' },
 			supportsQuality : true
 		}
 	]
+
+	// Models we no longer offer, mapped to the model that replaced them.
+	const retiredImageModels = {
+		'gpt-image-2' : 'gpt-image-2.6-flare'
+	}
+
+	const getImageModelOption = value => imageModelOptions.find(o => o.value === (retiredImageModels[value] || value))
 
 	const getAspectRatioFromDimensions = (width, height) => {
 		if (!width || !height) {
@@ -214,6 +227,7 @@ export const useAiContent = () => {
 	return {
 		audienceOptions,
 		getAspectRatioFromDimensions,
+		getImageModelOption,
 		getFeatureCost,
 		getPostContentLength,
 		getRephraseCost,

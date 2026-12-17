@@ -37,13 +37,20 @@ const LinkControlSearchInput = ({
 		setSelectedSuggestion(suggestion)
 	}
 
+	// An empty URL would become a link with an empty href, which points to the current page.
+	const submitSelection = () => {
+		if (!selectedSuggestion && !value?.trim()) {
+			return
+		}
+
+		onSelect(selectedSuggestion || { url: value })
+	}
+
 	function selectSuggestionOrCurrentInputValue (event) {
 		// Avoid default forms behavior, since it's being handled custom here.
 		event.preventDefault()
 
-		// Interpret the selected value as either the selected suggestion, if
-		// exists, or otherwise the current input value as entered.
-		onSelect(selectedSuggestion || { url: value })
+		submitSelection()
 	}
 
 	return (
@@ -61,7 +68,7 @@ const LinkControlSearchInput = ({
 						showInitialSuggestions
 					}
 					__nextHasNoMarginBottom={ true }
-					onSubmit={ () => onSelect(selectedSuggestion || { url: value }) }
+					onSubmit={ submitSelection }
 				/>
 				<div className="block-editor-link-control__search-actions">
 					<Button

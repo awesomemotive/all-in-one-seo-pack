@@ -15,7 +15,8 @@ trait Image {
 	/**
 	 * Builds the graph data for a given image with a given schema ID.
 	 *
-	 * @since 4.0.0
+	 * @since   4.0.0
+	 * @version 5.0.7 Returns an empty array when an attachment ID doesn't resolve.
 	 *
 	 * @param int    $imageId The image ID.
 	 * @param string $graphId The graph ID (optional).
@@ -24,6 +25,11 @@ trait Image {
 	protected function image( $imageId, $graphId = '' ) {
 		$attachmentId = is_string( $imageId ) && ! is_numeric( $imageId ) ? aioseo()->helpers->attachmentUrlToPostId( $imageId ) : $imageId;
 		$imageUrl     = wp_get_attachment_image_url( $attachmentId, 'full' );
+
+		// A bare ID has no URL to fall back to, e.g. when the attachment was deleted.
+		if ( ! $imageUrl && is_numeric( $imageId ) ) {
+			return [];
+		}
 
 		$data = [
 			'@type' => 'ImageObject',

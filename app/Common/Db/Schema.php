@@ -104,6 +104,7 @@ class Schema {
 	 *
 	 * @since   4.9.7
 	 * @version 5.0.0 Added focus_keyword (varchar(255)), truseo, additional_keywords, truseo_locale columns and the focus_keyword index.
+	 * @version 5.0.7 post_id index is now UNIQUE.
 	 *
 	 * @return string SQL CREATE TABLE statement.
 	 */
@@ -178,7 +179,7 @@ class Schema {
 			created datetime NOT NULL,
 			updated datetime NOT NULL,
 			PRIMARY KEY  (id),
-			KEY ndx_aioseo_posts_post_id (post_id),
+			UNIQUE KEY ndx_aioseo_posts_post_id (post_id),
 			KEY ndx_aioseo_posts_pillar_content (pillar_content),
 			KEY ndx_aioseo_posts_focus_keyword (focus_keyword(255))
 		) {$charsetCollate};";

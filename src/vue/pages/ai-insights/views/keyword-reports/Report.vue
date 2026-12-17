@@ -82,13 +82,13 @@ const strings = {
 // Methods
 const fetchReport = async () => {
 	const uuid = route.params.uuid
-	if (!uuid) {
+	if (!uuid || !/^[a-zA-Z0-9-]+$/.test(uuid)) {
 		loading.value = false
 		return
 	}
 
 	try {
-		const response = await http.get(links.restUrl(`ai/insights/reports/${uuid}`))
+		const response = await http.get(links.restUrl(`ai/insights/reports/${encodeURIComponent(uuid)}`))
 			.then(res => res.body)
 
 		if (response.success && response.data?.report) {

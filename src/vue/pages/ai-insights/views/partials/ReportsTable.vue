@@ -337,7 +337,7 @@ const regenerateReport = async (row) => {
 	regeneratingUuid.value = row.uuid
 
 	try {
-		const response = await http.post(links.restUrl(`ai/insights/reports/${row.uuid}/regenerate`))
+		const response = await http.post(links.restUrl(`ai/insights/reports/${encodeURIComponent(row.uuid)}/regenerate`))
 			.then(res => res.body)
 
 		if (response.success && response.data?.uuid) {
@@ -400,7 +400,7 @@ const processDelete = async () => {
 		deletingUuid.value = uuid
 
 		try {
-			const response = await http.delete(links.restUrl(`ai/insights/reports/${uuid}`))
+			const response = await http.delete(links.restUrl(`ai/insights/reports/${encodeURIComponent(uuid)}`))
 				.then(res => res.body)
 
 			if (response.success) {
@@ -472,7 +472,7 @@ const processDeleteBulkReports = async () => {
 	try {
 		// Delete all selected reports
 		const deletePromises = uuids.map(uuid =>
-			http.delete(links.restUrl(`ai/insights/reports/${uuid}`))
+			http.delete(links.restUrl(`ai/insights/reports/${encodeURIComponent(uuid)}`))
 				.then(res => res.body)
 		)
 

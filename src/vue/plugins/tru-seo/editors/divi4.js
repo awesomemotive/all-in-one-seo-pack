@@ -2,6 +2,7 @@ import { buildMarkupProjection, buildTextStream, escapeText } from '@/vue/plugin
 import {
 	MARK_ATTRIBUTE,
 	alignProjectedMarks,
+	isolateRun,
 	clearDecorations as clearDomDecorations,
 	decorateNode,
 	ensureDecorationStyles,
@@ -16,7 +17,7 @@ import { buildStructuredMarkup } from '@/vue/plugins/tru-seo/highlighter/structu
 import { findSentenceRanges, matchCase, wordBoundaryPattern } from '@/vue/utils/regex'
 import { requestPostUpdate } from '@/vue/plugins/tru-seo/spellingSuggestions'
 
-import { editStoredBlock, editStoredHtml, parseInert } from './storedHtmlEdit'
+import { breaksFor, editStoredBlock, editStoredHtml, parseInert } from './storedHtmlEdit'
 import { findEditorChangeHandler, findInlineEditor, isTextModuleProps, moduleUuid, readModuleProps, readTextAttrs } from './divi4Units'
 import { findRenderedHeadingTag, looksLikeHtml } from './divi5Units'
 import { getStickyTopOffset, revealNode } from './diviReveal'
@@ -117,14 +118,14 @@ const isWireframeView = () => {
 // coordinate space.
 const projectContent = (text) => {
 	if (!looksLikeHtml(text)) {
-		return { markup: escapeText(normalizeWhitespaces(text)), text: normalizeWhitespaces(text), skipped: [] }
+		return { markup: escapeText(normalizeWhitespaces(text)), text: normalizeWhitespaces(text), skipped: [], breaks: [] }
 	}
 
 	// Wrapped in a div so the emitted root tag is a div rather than the parse's `<body>`, which is
 	// the shape a rendered element wrapper gives the other adapters.
 	const holder = parseInert(`<div>${text}</div>`).firstElementChild
 
-	return holder ? buildMarkupProjection(holder, normalizeWhitespaces) : { markup: '', text: '', skipped: [] }
+	return holder ? buildMarkupProjection(holder, normalizeWhitespaces) : { markup: '', text: '', skipped: [], breaks: [] }
 }
 
 /**
@@ -197,6 +198,7 @@ const buildUnits = () => {
 				attrName : name,
 				html     : projected.text,
 				skipped  : projected.skipped,
+				breaks   : projected.breaks || [],
 				writable : false,
 				getNode  : () => getModuleNode(uuid, projected.text)
 			}
@@ -215,6 +217,7 @@ const buildUnits = () => {
 				attrName : 'content',
 				html     : projected.text,
 				skipped  : projected.skipped,
+				breaks   : projected.breaks || [],
 
 				// Divi's own lock, so the refusal is the builder's rule and not a guess of ours. NOT
 				// "does an editor exist": that is decided at write time, because the user's click on a
@@ -242,12 +245,12 @@ const recordRefusal = (reason) => {
 // A sentence is located by its TEXT in the stored content and taken only when it occurs once. The
 // mark's offsets address the PROJECTION, and Divi wraps each module in chrome the stored value does
 // not carry, so reusing an offset here would rewrite whatever happens to sit at that position.
-const locateSentence = (haystack, sentence) => {
+const locateSentence = (haystack, sentence, breaks = []) => {
 	if (!sentence) {
 		return null
 	}
 
-	const found = findSentenceRanges(haystack, sentence)
+	const found = findSentenceRanges(haystack, sentence, breaks)
 
 	return 1 === found.length ? found[0] : null
 }
@@ -638,10 +641,11 @@ export default {
 							// rather than guessing.
 							const stream  = buildTextStream(node)
 							const aligned = alignProjectedMarks({
-								rendered  : foldNbsp(stream.text),
+								rendered  : isolateRun(foldNbsp(stream.text), unit.html),
 								projected : unit.html,
 								marks     : unitMarks,
-								skipped   : stream.skipped
+								skipped   : stream.skipped,
+								breaks    : stream.breaks
 							})
 
 							const decorated = decorateNode({ node, marks: aligned.aligned })
@@ -761,8 +765,8 @@ export default {
 			let next = null
 
 			if (looksLikeHtml(stored)) {
-				const edited = editStoredHtml(stored, (projected) => {
-					const range = locateSentence(projected, sentence)
+				const edited = editStoredHtml(stored, (projected, breaks) => {
+					const range = locateSentence(projected, sentence, breaksFor(mark, breaks))
 
 					return range ? [ { start: range.start, end: range.end, text: replacement } ] : []
 				})
@@ -826,25 +830,11 @@ export default {
 				const { editor, stored } = target
 
 				if (looksLikeHtml(stored)) {
-					const edited = editStoredHtml(stored, (projected) => {
-						const pattern = wordBoundaryPattern(word)
-						if (!pattern) {
-							return []
-						}
-
-						const edits = []
-						const regex = new RegExp(pattern, 'gu')
-						let match
-
-						while (null !== (match = regex.exec(projected))) {
-							edits.push({
-								start : match.index,
-								end   : match.index + match[0].length,
-								text  : matchCase(match[0], replacement)
-							})
-						}
-
-						return edits
+					const edited = editStoredHtml(stored, (projected, breaks) => {
+						return findSentenceRanges(projected, word, breaks).map(range => ({
+							...range,
+							text : matchCase(projected.slice(range.start, range.end), replacement)
+						}))
 					})
 
 					if (edited?.html && commitContent(editor, edited.html)) {

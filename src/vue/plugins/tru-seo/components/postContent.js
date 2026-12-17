@@ -7,7 +7,7 @@ import { getTruSeoInstance } from '@/vue/plugins/tru-seo/TruSeoSingleton'
 import { updateStoreWithResults } from '@/vue/plugins/tru-seo/helpers/resultsHelper'
 import { removeHtmlBlocks } from '@/app/tru-seo/languageProcessing/helpers'
 import { flattenBlocks } from '@/vue/utils/helpers'
-import { getEditorDocument } from '@/vue/utils/editor'
+import { getEditorDocument, getPostContentBlocks } from '@/vue/utils/editor'
 import {
 	isBlockEditor,
 	isClassicEditor,
@@ -95,6 +95,83 @@ const getReusableBlockContent = (content) => {
 }
 
 /**
+ * Returns whether an oEmbed preview's markup is WordPress's own video player.
+ *
+ * NOTE: a URL served by an embed handler (e.g. a direct `.mp4`) has no oEmbed `type`.
+ *
+ * @param   {string}  html The preview markup.
+ * @returns {boolean}      Whether it is a video player.
+ */
+const isVideoEmbedHandlerHtml = (html) => 'string' === typeof html && /\[video[\s\]/]|<video[\s>]/i.test(html)
+
+/**
+ * Returns what an embed block shows in the editor.
+ *
+ * NOTE: the `type` attribute alone is unreliable: it survives a URL change to something that
+ * cannot be embedded, and stays unset when the block upgrades to a provider variation.
+ *
+ * @param   {Object} block The `core/embed` block.
+ * @returns {string}       `video`, `other` or `unembeddable` once the editor's oEmbed preview has
+ *                         resolved; before that `video` when a valid block's saved `type` says so,
+ *                         else `unresolved`.
+ */
+export const getEmbedKind = (block) => {
+	const url  = block.attributes?.url
+	const core = window.wp?.data?.select('core')
+
+	if (url && core?.hasFinishedResolution?.('getEmbedPreview', [ url ])) {
+		const preview = core.getEmbedPreview(url)
+
+		// Mirrors the embed block's own `cannotEmbed`.
+		const badEmbedProvider   = false === preview?.html && undefined === preview?.type
+		const wordpressCantEmbed = 404 === preview?.data?.status
+		if (!preview || badEmbedProvider || wordpressCantEmbed || core.isPreviewEmbedFallback?.(url)) {
+			return 'unembeddable'
+		}
+
+		return 'video' === preview.type || isVideoEmbedHandlerHtml(preview.html) ? 'video' : 'other'
+	}
+
+	// Starts the fetch: an invalid block never mounts the embed's edit component, which would.
+	if (url) {
+		core?.getEmbedPreview?.(url)
+	}
+
+	// An invalid block's saved markup is exactly what can't be trusted.
+	return false !== block.isValid && 'video' === block.attributes?.type ? 'video' : 'unresolved'
+}
+
+/**
+ * Returns the analyzable markup for an embed block, derived from its attributes.
+ *
+ * @param   {Object} block The `core/embed` block.
+ * @returns {string}       A video or iframe carrying the embed URL, or an empty string when there is none.
+ */
+const embedContent = (block) => {
+	const url = (block.attributes?.url || '').trim()
+	if (!/^https?:\/\//i.test(url)) {
+		return ''
+	}
+
+	// It shows no embed, so its host must not count it as a video.
+	const kind = getEmbedKind(block)
+	if ('unembeddable' === kind) {
+		return ''
+	}
+
+	// removeHtmlBlocks decodes entities and writes attributes back unescaped, so `&gt;` would
+	// close the tag just like a raw `>`; with `&` encoded no entity can form.
+	const src = url.replace(/["'<>&]/g, encodeURIComponent)
+
+	// Otherwise only the URL's host can tell a video apart.
+	if ('video' === kind) {
+		return `<video src="${src}"></video>`
+	}
+
+	return `<iframe src="${src}"></iframe>`
+}
+
+/**
  * Parses postContent for all blocks and replaces their markup with content.
  * This is used for TruSEO analysis and requires the htmlparser2 dependency.
  *
@@ -109,15 +186,19 @@ const getAllProcessedBlockContent = (content) => {
 	}
 
 	const editorDoc = getEditorDocument()
-	const blocks = window.wp.data.select('core/block-editor').getBlocks()
+	const blocks = getPostContentBlocks()
 	const processBlock = (block) => {
 		const element = editorDoc?.getElementById('block-' + block.clientId)
 		if (element) {
 			let renderedText = ''
 
-			// Special handling for embed blocks because they are not serialized correctly. (missing iframme tags)
+			// Built from the block's own attributes, never the DOM: until the oEmbed preview
+			// resolves the block renders Gutenberg's placeholder, whose copy and "Learn more
+			// about embeds" link would be analyzed as post content — and since the preview
+			// arriving changes neither the post content nor the title, excerpt or slug, nothing
+			// ever re-triggers the analysis to correct it.
 			if ('core/embed' === block.name) {
-				renderedText = element?.querySelector('iframe')?.contentDocument?.body?.getHTML() || element?.getHTML() || element?.innerText || ''
+				renderedText = embedContent(block)
 			} else if ('core/post-excerpt' === block.name) {
 				// Dynamic block: serialize() emits no text, so the manual excerpt would otherwise be ignored.
 				// Only inject a manually-entered excerpt — an auto-generated one is derived from the content
@@ -133,7 +214,8 @@ const getAllProcessedBlockContent = (content) => {
 				}
 			}
 
-			if (renderedText) {
+			// An embed's saved markup holds its URL as text, so it is replaced even with nothing.
+			if (renderedText || 'core/embed' === block.name) {
 				const [ namePrefix, nameSuffix ] = block.name.split('/')
 				const blockName = 'core' === namePrefix ? nameSuffix : block.name
 

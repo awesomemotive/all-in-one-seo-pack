@@ -51,10 +51,8 @@ class PostMeta {
 	 */
 	public function scheduleImport() {
 		if ( aioseo()->actionScheduler->scheduleSingle( aioseo()->importExport->seoPress->postActionName, 0 ) ) {
-			if ( ! aioseo()->core->cache->get( 'import_post_meta_seopress' ) ) {
-				// A scan can still save a row in this second, so a row updated in it must count as not imported yet.
-				aioseo()->core->cache->update( 'import_post_meta_seopress', time() + 1, WEEK_IN_SECONDS );
-			}
+			// A scan can still save a row in this second, so a row updated in it must count as not imported yet.
+			aioseo()->core->cache->update( 'import_post_meta_seopress', time() + 1, WEEK_IN_SECONDS );
 		}
 	}
 

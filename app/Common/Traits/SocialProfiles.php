@@ -114,7 +114,7 @@ trait SocialProfiles {
 					continue;
 				}
 
-				$socialProfiles[ $platform ] = $baseUrl . $sameUsernameData['username'];
+				$socialProfiles[ $platform ] = $sameUsernameData['username'] ? $baseUrl . $sameUsernameData['username'] : '';
 			}
 		}
 

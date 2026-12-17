@@ -15,7 +15,7 @@ import { buildStructuredMarkup } from '@/vue/plugins/tru-seo/highlighter/structu
 import { findSentenceRanges, matchCase, wordBoundaryPattern } from '@/vue/utils/regex'
 import { requestPostUpdate } from '@/vue/plugins/tru-seo/spellingSuggestions'
 
-import { editStoredBlock, editStoredHtml, parseInert } from './storedHtmlEdit'
+import { breaksFor, editStoredBlock, editStoredHtml, parseInert } from './storedHtmlEdit'
 import { attrWritePath, findRenderedHeadingTag, looksLikeHtml, readAttrText, readHeadingLevel, textAttrNames } from './divi5Units'
 import {
 	alignAcrossGaps,
@@ -140,6 +140,27 @@ const shiftPastGaps = (ranges, gaps) => {
 		.filter(range => range.start < range.end)
 }
 
+// shiftPastGaps() for `breaks`: a split moved onto another split's offset still splits there.
+const shiftBreaksPastGaps = (breaks, gaps) => {
+	if (!gaps.length) {
+		return breaks
+	}
+
+	const shifted = []
+	for (const { offset, join } of breaks) {
+		const at   = offset - gaps.filter((gapAt, index) => gapAt + index < offset).length
+		const last = shifted[shifted.length - 1]
+
+		if (last && last.offset === at) {
+			last.join = last.join && join
+		} else {
+			shifted.push({ offset: at, join })
+		}
+	}
+
+	return shifted
+}
+
 // An attribute's text is HTML for prose and plain for a title or a button label. Both are projected
 // through the SAME stream a rendered node goes through, so marks measured against a unit and marks
 // aligned into its node share one coordinate space.
@@ -153,7 +174,7 @@ const projectAttrText = (text, maskOptions = {}) => {
 	if (!looksLikeHtml(text)) {
 		const visible = stripGaps(normalizeWhitespaces(maskPlainWithGaps(text, maskOptions, gap)), gap)
 
-		return { markup: escapeText(visible.text), text: visible.text, gaps: visible.gaps, skipped: [] }
+		return { markup: escapeText(visible.text), text: visible.text, gaps: visible.gaps, skipped: [], breaks: [] }
 	}
 
 	// Wrapped in a div so the emitted root tag is a div rather than the parse's `<body>`, which is
@@ -161,7 +182,7 @@ const projectAttrText = (text, maskOptions = {}) => {
 	const masked = maskHtml(text, maskOptions)
 	const holder = parseInert(`<div>${fillSentinels(masked.html, masked.pieces, gap)}</div>`).firstElementChild
 	if (!holder) {
-		return { markup: '', text: '', gaps: [], skipped: [] }
+		return { markup: '', text: '', gaps: [], skipped: [], breaks: [] }
 	}
 
 	const projected = buildMarkupProjection(holder, normalizeWhitespaces)
@@ -171,7 +192,8 @@ const projectAttrText = (text, maskOptions = {}) => {
 		markup  : stripGaps(projected.markup, gap).text,
 		text    : visible.text,
 		gaps    : visible.gaps,
-		skipped : shiftPastGaps(projected.skipped || [], visible.gaps)
+		skipped : shiftPastGaps(projected.skipped || [], visible.gaps),
+		breaks  : shiftBreaksPastGaps(projected.breaks || [], visible.gaps)
 	}
 }
 
@@ -193,7 +215,7 @@ const buildUnits = () => {
 		for (const attrName of textAttrNames(attrs, moduleName)) {
 			const read        = readAttrText(attrs[attrName])
 			const maskOptions = getMaskOptions(moduleName, attrName)
-			const { text: html, gaps, skipped } = projectAttrText(read.text, maskOptions)
+			const { text: html, gaps, skipped, breaks } = projectAttrText(read.text, maskOptions)
 
 			units.push({
 				unitId   : `${ownerId}:${attrName}`,
@@ -205,6 +227,7 @@ const buildUnits = () => {
 				html,
 				gaps,
 				skipped,
+				breaks,
 				writable : !locked.has(ownerId),
 				getNode  : () => findUnitNode(ownerId, html)
 			})
@@ -223,12 +246,12 @@ const recordRefusal = (reason) => {
 // A sentence is located by its TEXT in the stored attribute and taken only when it occurs once. The
 // mark's offsets address the PROJECTION, and Divi wraps each module in chrome the attribute does
 // not carry, so reusing an offset here would rewrite whatever happens to sit at that position.
-const locateSentence = (haystack, sentence) => {
+const locateSentence = (haystack, sentence, breaks = []) => {
 	if (!sentence) {
 		return null
 	}
 
-	const found = findSentenceRanges(haystack, sentence)
+	const found = findSentenceRanges(haystack, sentence, breaks)
 
 	return 1 === found.length ? found[0] : null
 }
@@ -284,8 +307,8 @@ const editMaskedHtml = (stored, maskOptions, plan, { block = false } = {}) => {
 	const crosses  = (edit) => offsets.some(offset => offset > edit.start && offset < edit.end)
 	let crossed    = false
 
-	const guarded = (projected) => {
-		const request = plan(projected)
+	const guarded = (projected, breaks) => {
+		const request = plan(projected, breaks)
 
 		if (block) {
 			crossed = !!request && crosses(request)
@@ -571,7 +594,7 @@ export default {
 						// onto the other, and it drops a mark it cannot place rather than guessing.
 						const stream   = buildTextStream(node)
 						const rendered = foldNbsp(stream.text)
-						const aligned  = alignProjectedMarks({ rendered, projected: unit.html, marks: unitMarks, skipped: stream.skipped })
+						const aligned  = alignProjectedMarks({ rendered, projected: unit.html, marks: unitMarks, skipped: stream.skipped, breaks: stream.breaks })
 						const bridged  = unit.gaps?.length && aligned.dropped.length
 							? alignAcrossGaps({ rendered, projected: unit.html, gaps: unit.gaps, marks: aligned.dropped.map(entry => entry.mark) })
 							: []
@@ -686,8 +709,8 @@ export default {
 				refusal = 'not-found'
 
 			if (looksLikeHtml(stored)) {
-				const edited = editMaskedHtml(stored, maskOptions, (projected) => {
-					const range = locateSentence(projected, sentence)
+				const edited = editMaskedHtml(stored, maskOptions, (projected, breaks) => {
+					const range = locateSentence(projected, sentence, breaksFor(mark, breaks))
 
 					return range ? [ { start: range.start, end: range.end, text: replacement } ] : []
 				})
@@ -749,25 +772,11 @@ export default {
 				const { stored, subKey, maskOptions } = target
 
 				if (looksLikeHtml(stored)) {
-					const edited = editMaskedHtml(stored, maskOptions, (projected) => {
-						const pattern = wordBoundaryPattern(word)
-						if (!pattern) {
-							return []
-						}
-
-						const edits = []
-						const regex = new RegExp(pattern, 'gu')
-						let match
-
-						while (null !== (match = regex.exec(projected))) {
-							edits.push({
-								start : match.index,
-								end   : match.index + match[0].length,
-								text  : matchCase(match[0], replacement)
-							})
-						}
-
-						return edits
+					const edited = editMaskedHtml(stored, maskOptions, (projected, breaks) => {
+						return findSentenceRanges(projected, word, breaks).map(range => ({
+							...range,
+							text : matchCase(projected.slice(range.start, range.end), replacement)
+						}))
 					})
 
 					if (edited?.html) {

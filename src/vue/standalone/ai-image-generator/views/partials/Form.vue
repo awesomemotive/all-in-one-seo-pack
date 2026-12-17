@@ -38,8 +38,8 @@
 									class="ai-image-generator__model-icon"
 								/>
 
-								<div class="ai-image-generator__model-title">
-									{{ option.label }}
+								<div class="ai-image-generator__model-title ai-image-generator__model-title--selected">
+									<span class="ai-image-generator__model-name">{{ option.label }}</span>
 
 									<base-badge
 										v-if="option.badge"
@@ -194,8 +194,8 @@
 									class="ai-image-generator__model-icon"
 								/>
 
-								<div class="ai-image-generator__model-title">
-									{{ option.label }}
+								<div class="ai-image-generator__model-title ai-image-generator__model-title--selected">
+									<span class="ai-image-generator__model-name">{{ option.label }}</span>
 
 									<base-badge
 										v-if="option.badge"
@@ -325,7 +325,8 @@ import SvgOpenAI from '@/vue/components/common/svg/ai/providers/OpenAI'
 
 const modelIcons = {
 	'gemini-3.1-flash-image' : SvgGemini,
-	'gpt-image-2'            : SvgOpenAI
+	'gpt-image-2.6-flare'    : SvgOpenAI,
+	'gpt-image-2.6-sunburst' : SvgOpenAI
 }
 
 const aiImageGeneratorStore = useAiImageGeneratorStore()
@@ -445,6 +446,21 @@ onMounted(() => {
 			line-height: 1.5;
 			letter-spacing: 0.02em;
 		}
+	}
+
+	// The selected value has one line: a badge that doesn't fit wraps onto a hidden second line.
+	&__model-title--selected {
+		flex-wrap: wrap;
+		align-content: flex-start;
+		min-width: 0;
+		max-height: 1.5em;
+		overflow: hidden;
+	}
+
+	&__model-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	&__model-description {

@@ -15,6 +15,15 @@ use AIOSEO\Plugin\Common\Integrations\BuddyPress as BuddyPressIntegration;
  */
 class Content {
 	/**
+	 * The child term IDs per taxonomy, keyed by parent ID.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @var array
+	 */
+	private $termChildren = [];
+
+	/**
 	 * Methods that can be called dynamically based on sitemap index name.
 	 * This prevents collisions with user-defined post type slugs that match internal method names.
 	 *
@@ -423,7 +432,8 @@ class Content {
 	/**
 	 * Returns the last modified date for a given term.
 	 *
-	 * @since 4.0.0
+	 * @since   4.0.0
+	 * @version 5.0.7 A term without posts now uses all its descendants, not only its direct children.
 	 *
 	 * @param  int|object $term The term data object.
 	 * @return string           The lastmod timestamp.
@@ -438,8 +448,11 @@ class Content {
 		}
 
 		// First, check the count of the term. If it's 0, then we're dealing with a parent term that does not have
-		// posts assigned to it. In this case, we need to get the last modified date of all its children.
+		// posts assigned to it. In this case, we need to get the last modified date of all its descendants.
 		if ( empty( $term->count ) ) {
+			$descendantIds = $this->getTermDescendantIds( $term );
+			$descendantIds = $descendantIds ? implode( ',', $descendantIds ) : '0';
+
 			$lastModified = aioseo()->core->db
 				->start( aioseo()->core->db->db->posts . ' as p', true )
 				->select( 'MAX(`p`.`post_modified_gmt`) as last_modified' )
@@ -450,12 +463,7 @@ class Content {
 						SELECT CONVERT(`tr`.`object_id`, unsigned)
 						FROM `$termRelationshipsTable` as tr
 						JOIN `$termTaxonomyTable` as tt ON `tr`.`term_taxonomy_id` = `tt`.`term_taxonomy_id`
-						WHERE `tt`.`term_id` IN
-							(
-								SELECT `tt`.`term_id`
-								FROM `$termTaxonomyTable` as tt
-								WHERE `tt`.`parent` = '{$term->term_id}'
-							)
+						WHERE `tt`.`term_id` IN ( $descendantIds )
 					)
 				)" )
 				->run()
@@ -484,10 +492,83 @@ class Content {
 	}
 
 	/**
+	 * Returns the IDs of all descendants of the given term.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @param  object $term The term object.
+	 * @return int[]        The descendant term IDs.
+	 */
+	private function getTermDescendantIds( $term ) {
+		// Sitemap term rows can lack the taxonomy, and product attributes carry a fake one.
+		$taxonomy = ! empty( $term->taxonomy ) && taxonomy_exists( $term->taxonomy ) ? $term->taxonomy : '';
+		if ( ! $taxonomy ) {
+			$wpTerm   = get_term( (int) $term->term_id );
+			$taxonomy = is_a( $wpTerm, 'WP_Term' ) ? $wpTerm->taxonomy : '';
+		}
+
+		if ( ! $taxonomy || ! is_taxonomy_hierarchical( $taxonomy ) ) {
+			return [];
+		}
+
+		$termId        = (int) $term->term_id;
+		$children      = $this->getTermChildren( $taxonomy );
+		$descendantIds = [];
+		$queue         = [ $termId ];
+		while ( $queue ) {
+			foreach ( $children[ array_shift( $queue ) ] ?? [] as $childId ) {
+				// A corrupt hierarchy can loop back to an ancestor.
+				if ( $termId === $childId || isset( $descendantIds[ $childId ] ) ) {
+					continue;
+				}
+
+				$descendantIds[ $childId ] = $childId;
+				$queue[]                   = $childId;
+			}
+		}
+
+		return array_values( $descendantIds );
+	}
+
+	/**
+	 * Returns the child term IDs of every term in the taxonomy, keyed by parent ID.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @param  string $taxonomy The taxonomy name.
+	 * @return array            The child term IDs, keyed by parent term ID.
+	 */
+	private function getTermChildren( $taxonomy ) {
+		$cacheKey = get_current_blog_id() . ':' . $taxonomy;
+		if ( isset( $this->termChildren[ $cacheKey ] ) ) {
+			return $this->termChildren[ $cacheKey ];
+		}
+
+		// Not get_term_children(): its hierarchy comes from get_terms(), which WPML limits to the current language.
+		$rows = aioseo()->core->db
+			->start( 'term_taxonomy' )
+			->select( '`term_id`, `parent`' )
+			->where( 'taxonomy', $taxonomy )
+			->where( 'parent !=', 0 )
+			->run()
+			->result();
+
+		$children = [];
+		foreach ( $rows as $row ) {
+			$children[ (int) $row->parent ][] = (int) $row->term_id;
+		}
+
+		$this->termChildren[ $cacheKey ] = $children;
+
+		return $children;
+	}
+
+	/**
 	 * Returns all additional pages.
 	 *
 	 * @since   4.0.0
 	 * @version 5.0.3 Homepage entry now follows {@see Helpers::shouldIncludeHomepage()}.
+	 * @version 5.0.7 Homepage date uses the front page only when a static front page is set.
 	 *
 	 * @param  bool  $shouldChunk Whether the entries should be chuncked. Is set to false when the static sitemap is generated.
 	 * @return array              The sitemap entries.
@@ -513,9 +594,10 @@ class Content {
 		}
 
 		if ( aioseo()->sitemap->helpers->shouldIncludeHomepage() ) {
-			$frontPageId  = (int) get_option( 'page_on_front' );
+			// WordPress keeps page_on_front when the Customizer switches to "Your latest posts".
+			$frontPageId  = aioseo()->helpers->getHomePageId();
 			$frontPageUrl = aioseo()->helpers->localizedUrl( '/' );
-			$post         = aioseo()->helpers->getPost( $frontPageId );
+			$post         = $frontPageId ? aioseo()->helpers->getPost( $frontPageId ) : null;
 
 			$homepageEntry = [
 				'loc'        => aioseo()->helpers->maybeRemoveTrailingSlash( $frontPageUrl ),
@@ -951,9 +1033,19 @@ class Content {
 	 * @return array        The sitemap entries.
 	 */
 	public function productAttributes( $count = false ) {
-		$aioseoTermsTable           = aioseo()->core->db->prefix . 'aioseo_terms';
-		$wcAttributeTaxonomiesTable = aioseo()->core->db->prefix . 'woocommerce_attribute_taxonomies';
-		$termTaxonomyTable          = aioseo()->core->db->prefix . 'term_taxonomy';
+		$aioseoTermsTable  = aioseo()->core->db->prefix . 'aioseo_terms';
+		$termTaxonomyTable = aioseo()->core->db->prefix . 'term_taxonomy';
+
+		// Match on literal taxonomy names instead of joining the WooCommerce attributes table on a string.
+		// The two tables can have different collations, which makes MySQL reject a cross-table comparison.
+		$attributeTaxonomies = $this->getPublicProductAttributeTaxonomies();
+		if ( empty( $attributeTaxonomies ) ) {
+			return $count ? 0 : [];
+		}
+
+		$taxonomiesList = implode( ', ', array_map( function( $taxonomy ) {
+			return "'" . esc_sql( $taxonomy ) . "'";
+		}, $attributeTaxonomies ) );
 
 		$selectClause = 'COUNT(*) as childProductAttributes';
 		if ( ! $count ) {
@@ -967,9 +1059,8 @@ class Content {
 		$result = aioseo()->core->db->execute(
 			"SELECT {$selectClause}
 			FROM {$termTaxonomyTable} AS tt
-			JOIN {$wcAttributeTaxonomiesTable} AS wat ON tt.taxonomy = CONCAT('pa_', wat.attribute_name)
 			{$joinClause}
-			WHERE wat.attribute_public = 1
+			WHERE tt.taxonomy IN ({$taxonomiesList})
 				{$whereClause}
 				AND tt.count > 0
 			{$limitClause};",
@@ -1001,5 +1092,30 @@ class Content {
 		}
 
 		return $entries;
+	}
+
+	/**
+	 * Returns the taxonomy names of the public WooCommerce product attributes (the ones with archives enabled).
+	 *
+	 * @since 5.0.7
+	 *
+	 * @return array The taxonomy names, e.g. "pa_color".
+	 */
+	private function getPublicProductAttributeTaxonomies() {
+		if ( ! function_exists( 'wc_get_attribute_taxonomies' ) || ! function_exists( 'wc_attribute_taxonomy_name' ) ) {
+			return [];
+		}
+
+		$taxonomies = [];
+		foreach ( (array) wc_get_attribute_taxonomies() as $attribute ) {
+			$attribute = (object) $attribute;
+			if ( empty( $attribute->attribute_name ) || empty( $attribute->attribute_public ) ) {
+				continue;
+			}
+
+			$taxonomies[] = wc_attribute_taxonomy_name( $attribute->attribute_name );
+		}
+
+		return array_values( array_unique( $taxonomies ) );
 	}
 }

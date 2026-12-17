@@ -1,8 +1,10 @@
-import { useBlockProps } from '../utils'
+import { getInnerBlocksTemplateProp, useBlockProps } from '../utils'
 
 const { InnerBlocks } = window.wp.blockEditor
 const { useEffect } = window.wp.element
 const { select, dispatch, subscribe } = window.wp.data
+
+export const template = [ [ 'core/list' ] ]
 
 /**
  * The edit function describes the structure of your block in the context of the
@@ -18,30 +20,22 @@ export default function edit (props) {
 	const blockProps = useBlockProps()
 
 	useEffect(() => {
-		// Focus on the first list item when the block is inserted
 		const unsubscribe = subscribe(() => {
 			const innerBlocks = select('core/block-editor').getBlocks(clientId)
 			const listBlock = innerBlocks.find((block) => 'core/list' === block.name)
-
-			if (listBlock) {
-				// Focus on the list block itself
-				dispatch('core/block-editor').selectBlock(listBlock.clientId)
-
-				// Optionally, place the cursor in the first list item
-				const listItems = listBlock.attributes.values
-				if (listItems) {
-					const firstItemRange = listItems.indexOf('<li>') + 4 // Start of the first <li>
-					const newSelection = {
-						clientId : listBlock.clientId,
-						start    : firstItemRange,
-						end      : firstItemRange
-					}
-
-					dispatch('core/block-editor').selectBlock(listBlock.clientId, newSelection)
-				}
-
-				unsubscribe() // Ensure this runs only once
+			if (!listBlock) {
+				return
 			}
+
+			// Ensure this runs only once.
+			unsubscribe()
+
+			// Editors that read the template from the block type settings (WordPress 7.2+, Gutenberg 23.8+)
+			// create the list with its first item, so selecting the list would leave the cursor out of the bullet.
+			const firstItem = listBlock.innerBlocks?.[0]
+			const isNewItem = 'core/list-item' === firstItem?.name && '' === String(firstItem.attributes?.content ?? '')
+
+			dispatch('core/block-editor').selectBlock(isNewItem ? firstItem.clientId : listBlock.clientId)
 		})
 
 		// Cleanup subscription when the component is unmounted
@@ -52,7 +46,7 @@ export default function edit (props) {
 		<div {...blockProps}>
 			<div id={`aioseo-${clientId}`}>
 				<InnerBlocks
-					template={[ [ 'core/list' ] ]}
+					template={getInnerBlocksTemplateProp(template)}
 					templateLock="all"
 				/>
 			</div>

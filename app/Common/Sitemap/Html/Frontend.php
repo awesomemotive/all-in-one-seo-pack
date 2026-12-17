@@ -412,6 +412,7 @@ class Frontend {
 	 *
 	 * @since 4.1.3
 	 * @version 4.2.8
+	 * @version 5.0.7 Objects whose parent isn't in the list are kept at the top level.
 	 *
 	 * @param  array $objects The list of hierarchical objects.
 	 * @return array          Multidimensional array with the hierarchical structure.
@@ -419,11 +420,12 @@ class Frontend {
 	private function buildHierarchicalTree( $objects ) {
 		$topLevelIds = [];
 		$objects     = json_decode( wp_json_encode( $objects ) );
+		$objectIds   = array_map( 'absint', wp_list_pluck( $objects, 'id' ) );
 
 		foreach ( $objects as $listItem ) {
 
-			// Create an array of top level IDs for later reference.
-			if ( empty( $listItem->parent ) ) {
+			// An excluded or filtered-out parent shouldn't hide its children, so they move up to the top level.
+			if ( empty( $listItem->parent ) || ! in_array( absint( $listItem->parent ), $objectIds, true ) ) {
 				array_push( $topLevelIds, $listItem->id );
 			}
 

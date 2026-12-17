@@ -18,7 +18,9 @@ const prepareCachedCurrentPost = (currentPost) => {
 	// `highlightingEnabled` is a per-post viewing preference persisted on its own
 	// endpoint — excluded so toggling the highlighter never trips an unsaved-changes prompt.
 	// `showReviewCta` is server-computed UI state dismissed through its own endpoint — same reason.
-	const ignore = new Set([ 'modalOpen', 'seo_score', 'page_analysis', 'truseo', 'additional_keywords', 'headlineAnalyzer', 'loading', 'score', 'analysis', 'ai', 'highlightingEnabled', 'showReviewCta' ])
+	// `processedContent` is the server-rendered page-builder content. It is never saved, and it
+	// arrives after the first snapshot whenever its request is slow.
+	const ignore = new Set([ 'modalOpen', 'seo_score', 'page_analysis', 'truseo', 'additional_keywords', 'headlineAnalyzer', 'loading', 'score', 'analysis', 'ai', 'highlightingEnabled', 'showReviewCta', 'processedContent' ])
 
 	return JSON.stringify(currentPost, (key, value) => ignore.has(key) ? undefined : value)
 }

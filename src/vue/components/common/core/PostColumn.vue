@@ -511,24 +511,26 @@ export default {
 				this.showEditImageTitle = false
 			}
 
-			// Committed before the request so a title save sent meanwhile carries the new alt; rolled back if the save fails.
+			// Rolled back if the save fails.
 			const previousAltTag = this.post.imageAltTag
 			if ('imageAltTag' === field) {
 				this.post.imageAltTag    = this.imageAltTag
 				this.showEditImageAltTag = false
 			}
 
+			// Only the saved field is sent, so saving the alt text doesn't re-save the title.
 			http.post(links.restUrl('posts-list/update-details-column'))
 				.send({
 					postId      : this.post.id,
 					isMedia     : true,
 					title       : this.post.title,
 					description : this.post.description,
-					imageTitle  : this.post.imageTitle,
-					imageAltTag : this.post.imageAltTag
+					[field]     : this.post[field]
 				})
 				.then(() => {
-					this.updatePostTitle(this.post.id, this.post.imageTitle)
+					if ('imageTitle' === field) {
+						this.updatePostTitle(this.post.id, this.post.imageTitle)
+					}
 
 					// An alt text typed by hand replaces the one AI couldn't generate, so its error no longer applies.
 					// Saving an empty one leaves the image without alt text, so the error stays.
@@ -632,8 +634,7 @@ export default {
 					.send({
 						postId      : this.postId,
 						isMedia     : true,
-						imageAltTag : altText,
-						imageTitle  : this.imageTitle || ''
+						imageAltTag : altText
 					})
 
 				// Retry once if the request fails due to a temporary error (network issues, etc.).

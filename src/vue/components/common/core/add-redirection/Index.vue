@@ -421,7 +421,8 @@ const saveIsDisabled = computed(() => {
 	return !!sourceUrls.value.filter(url => !url.url).length ||
 		!!sourceUrls.value.filter(url => 0 < url.errors.length).length ||
 		(redirectTypeHasTarget() && !targetUrl.value) ||
-		customRulesError.value
+		customRulesError.value ||
+		(redirectTypeHasTarget() && !!targetUrlErrors.value.length)
 })
 
 const getRelativeAbsolute = computed(() => {
@@ -444,6 +445,18 @@ const addRedirectLabel = computed(() => {
 
 const isRegexRedirect = computed(() => sourceUrls.value.every(url => url.regex))
 
+// The server keeps only the schemes WordPress allows (esc_url_raw()), so the form accepts the same ones.
+const hasAllowedScheme = (url) => {
+	const scheme = url.match(/^([a-z][a-z0-9+.-]*):\/\//i)?.[1]?.toLowerCase()
+	if (!scheme) {
+		return false
+	}
+
+	const allowedProtocols = redirectsStore.allowedProtocols || []
+
+	return 'http' === scheme || 'https' === scheme || !allowedProtocols.length || allowedProtocols.includes(scheme)
+}
+
 const hasTargetUrlErrors = computed(() => {
 	if (!targetUrl.value) {
 		return []
@@ -459,7 +472,7 @@ const hasTargetUrlErrors = computed(() => {
 
 	if (
 		targetUrl.value &&
-		!/^https?:\/\//i.test(targetUrl.value) &&
+		!hasAllowedScheme(targetUrl.value) &&
 		'/' !== targetUrl.value.substr(0, 1)
 	) {
 		errors.push(sprintf(
@@ -666,11 +679,13 @@ function addRedirects () {
 	addingRedirect.value = true
 
 	if (isBlockEditor()) {
-		const slug = props.urls?.[0]?.url ?? window.wp.data.select('core/editor').getCurrentPostAttribute('slug')
+		// Until the post is published, the server path is a placeholder, so fall back to the slug.
+		const serverPath = unPublishedPost.value ? null : (props.urls?.[0]?.url ?? props.url?.url)
+		const path       = serverPath || window.wp.data.select('core/editor').getCurrentPostAttribute('slug')
 
-		if (slug) {
+		if (path) {
 			sourceUrls.value.map(url => {
-				url.url = slug.startsWith('/') ? slug : `/${slug}`
+				url.url = path.startsWith('/') ? path : `/${path}`
 
 				return url
 			})

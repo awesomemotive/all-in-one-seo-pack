@@ -28,7 +28,8 @@ const defaultAttributes = {
 	postTitle          : '',
 	writingDirection   : 'LTR',
 	wpBlocks           : [],
-	isFrontPage        : false
+	isFrontPage        : false,
+	shortcodesRendered : false
 }
 
 /**
@@ -55,6 +56,7 @@ export default class Paper {
 	 * @param {Object}  [attributes.customData]         Custom data.
 	 * @param {string}  [attributes.writingDirection=LTR]   The writing direction of the paper. Defaults to left to right (LTR).
 	 * @param {boolean} [attributes.isFrontPage=false]  Whether the current page is the front page of the site. Defaults to false.
+	 * @param {boolean} [attributes.shortcodesRendered=false] Whether the text already went through do_shortcode().
 	 */
 	constructor (text, attributes) {
 		this._text = text || ''
@@ -253,6 +255,14 @@ export default class Paper {
 	 */
 	isFrontPage () {
 		return this._attributes.isFrontPage
+	}
+
+	/**
+	 * Checks whether the text already went through do_shortcode(), which leaves any shortcode still in it as plain text.
+	 * @returns {boolean} Whether the shortcodes are rendered.
+	 */
+	hasRenderedShortcodes () {
+		return this._attributes.shortcodesRendered
 	}
 
 	/**

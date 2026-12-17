@@ -54,6 +54,11 @@
  *                                             drops, such as `<code>` or `<blockquote>` text
  *                                             ({@see highlighter/textStream.js}). Optional,
  *                                             default none. No mark is built inside one.
+ * @property {Array}                  [breaks] `{offset, join}` points of `html` where
+ *                                             formatting sat, so a spelling word is found
+ *                                             as the spell checker reads it
+ *                                             ({@see highlighter/textStream.js:buildTextStream}).
+ *                                             Optional, default none: plain-text matching.
  * @property {boolean}                [offCanvas] Whether the editor's view shows this unit's
  *                                             text only as a summary label, or not at all.
  *                                             Optional, default FALSE. The unit is still

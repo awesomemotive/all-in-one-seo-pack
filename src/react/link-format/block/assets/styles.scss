@@ -78,6 +78,8 @@
 	.components-input-control__backdrop {
 		border: none;
 		box-shadow: none;
+		// WordPress 7.2 draws the focus ring as an outline; the input already has its own.
+		outline: none;
 
 		&:focus {
 			border: none;

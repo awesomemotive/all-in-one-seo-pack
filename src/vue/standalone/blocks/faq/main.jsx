@@ -1,4 +1,4 @@
-import { registerBlock, useBlockProps, useBlockPropsSave } from '../utils'
+import { getInnerBlocksTemplateProp, registerBlock, useBlockProps, useBlockPropsSave } from '../utils'
 
 import { generateUniqueSchemaBlockId } from '@/vue/standalone/blocks/utils'
 import { getEditorDocument } from '@/vue/utils/editor'
@@ -30,6 +30,9 @@ const {
 	InnerBlocks
 } = wp.blockEditor
 const hasInitialized    = []
+const template          = [
+	[ 'core/paragraph', { placeholder: __('Write an answer...', td) } ]
+]
 
 /**
  * Strips comments and unsafe attributes from HTML.
@@ -80,6 +83,7 @@ export const settings = {
 	supports,
 	attributes,
 	icon,
+	template,
 	edit : function (props) {
 		const {
 			attributes,
@@ -208,11 +212,6 @@ export const settings = {
 
 		setSchemaBlockAttributes({ answer })
 
-		const TEMPLATE = [
-			[
-				'core/paragraph', { placeholder: __('Write an answer...', td) }
-			]
-		]
 		const ALLOWED_BLOCKS = [
 			'core/paragraph',
 			'core/heading',
@@ -236,7 +235,7 @@ export const settings = {
 					/>
 					<div className="aioseo-faq-block-answer">
 						<InnerBlocks
-							template={TEMPLATE}
+							template={getInnerBlocksTemplateProp(template)}
 							allowedBlocks={ALLOWED_BLOCKS}
 						/>
 					</div>

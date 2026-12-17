@@ -112,7 +112,7 @@ class Query {
 				$fields = 'p.ID, p.post_type, p.post_date_gmt, p.post_modified_gmt';
 			}
 			if ( 'count' === $name && $value ) {
-				$fields = 'count(p.ID) as total';
+				$fields = 'count(DISTINCT p.ID) as total';
 			}
 		}
 
@@ -217,6 +217,12 @@ class Query {
 				// Custom order by statement to always move the blog posts page to the top.
 				$orderBy = "case when `p`.`ID` = $blogPageId then 0 else 1 end, $orderBy";
 			}
+		}
+
+		// Group by post ID to prevent duplicate rows from the LEFT JOIN on aioseo_posts.
+		// The count branch aggregates instead, so it must not group.
+		if ( empty( $additionalArgs['count'] ) ) {
+			$query->groupBy( 'p.ID' );
 		}
 
 		$query->orderByRaw( $orderBy );
@@ -452,7 +458,8 @@ class Query {
 	/**
 	 * Wipes all data and forces the plugin to rescan the site for images.
 	 *
-	 * @since 4.0.13
+	 * @since   4.0.13
+	 * @version 5.0.7 Also clears the image scan idle state.
 	 *
 	 * @return void
 	 */
@@ -466,5 +473,8 @@ class Query {
 				]
 			)
 			->run();
+
+		// Otherwise the scan stays idle for up to an hour, and the sitemap has no images until then.
+		aioseo()->core->cache->delete( 'as_image_scan_idle' );
 	}
 }

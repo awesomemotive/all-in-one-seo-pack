@@ -83,12 +83,12 @@
 											<img
 												v-if="item.object?.thumbnailUrl"
 												:src="item.object.thumbnailUrl"
-												:alt="item.object?.title"
+												:alt="decode(item.object?.title || '')"
 											/>
 										</div>
 
 										<div>
-											<span>{{ item.object?.title ?? `#${item.id}` }}</span>
+											<span>{{ decode(item.object?.title ?? `#${item.id}`) }}</span>
 
 											<div class="row-actions">
 												<span>
@@ -173,6 +173,8 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 
+import { decodeTerminatedEntities as decode } from '@/vue/utils/strings'
+
 import {
 	useAiStore,
 	useRootStore
@@ -241,8 +243,7 @@ const typeConfigs = {
 		extractAllValues : (body) => body.altTexts,
 		savePayload      : (item) => ({
 			isMedia     : true,
-			imageAltTag : item.generatedValue,
-			imageTitle  : item.object?.title || ''
+			imageAltTag : item.generatedValue
 		}),
 		strings : {
 			typeName        : __('alt texts', td),

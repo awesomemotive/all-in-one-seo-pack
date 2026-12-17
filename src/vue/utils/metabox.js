@@ -51,3 +51,24 @@ export const shouldShowMetaBox = (postType = null) => {
 
 	return showForPost || showForTerm
 }
+
+/**
+ * Opens the block editor's Meta Boxes panel if it's collapsed and holds the given element.
+ *
+ * @param   {HTMLElement|null} element The element to reveal.
+ * @returns {boolean}                  True if the panel was opened.
+ */
+export const openMetaBoxesPanel = (element) => {
+	if (!element?.closest('.edit-post-meta-boxes-main')) {
+		return false
+	}
+
+	const preferences = window.wp?.data?.select('core/preferences')
+	if (!preferences || preferences.get('core/edit-post', 'metaBoxesMainIsOpen')) {
+		return false
+	}
+
+	window.wp.data.dispatch('core/preferences').set('core/edit-post', 'metaBoxesMainIsOpen', true)
+
+	return true
+}

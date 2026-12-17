@@ -1,5 +1,5 @@
 import { isBlockEditor } from '@/vue/utils/context'
-import { getEditorDocument, getEditorIframe, getEditorWindow, isIframedEditor } from '@/vue/utils/editor'
+import { getEditorDocument, getEditorIframe, getEditorWindow, getPostContentBlocks, isIframedEditor } from '@/vue/utils/editor'
 
 import { normalizeWhitespaces } from '@/vue/utils/postData/helpers'
 
@@ -9,7 +9,7 @@ import {
 	getNativeBlockText,
 	getRichTextIdentifier
 } from '@/vue/plugins/tru-seo/highlighter/blockEditor'
-import { getNativeBlockSkipped } from '@/vue/plugins/tru-seo/highlighter/blockText'
+import { getNativeBlockBreaks, getNativeBlockSkipped } from '@/vue/plugins/tru-seo/highlighter/blockText'
 
 import { buildTextStream } from '@/vue/plugins/tru-seo/highlighter/textStream'
 
@@ -58,10 +58,10 @@ export default {
 
 	getContentUnits () {
 		try {
-			const blocks = window.wp.data.select('core/block-editor').getBlocks() || []
+			const blocks = getPostContentBlocks()
 			const units = []
 
-			// getBlocks() only returns root-level blocks; Group/Columns/Cover etc.
+			// Only root-level blocks come back; Group/Columns/Cover etc.
 			// nest their content in innerBlocks, so this must recurse to see them.
 			const walk = (list, isRoot) => {
 				for (const block of list) {
@@ -78,6 +78,7 @@ export default {
 								attrName : 'content',
 								html     : normalizeWhitespaces(stream.text),
 								skipped  : stream.skipped,
+								breaks   : stream.breaks,
 								getNode  : () => node
 							})
 						})
@@ -95,6 +96,7 @@ export default {
 						attrName,
 						html    : getNativeBlockText(block),
 						skipped : getNativeBlockSkipped(block),
+						breaks  : getNativeBlockBreaks(block),
 						getNode : () => getEditorDocument().getElementById(`block-${block.clientId}`)
 					})
 
@@ -153,7 +155,7 @@ export default {
 		}
 
 		try {
-			const blocks = window.wp?.data?.select?.('core/block-editor')?.getBlocks?.() || []
+			const blocks = getPostContentBlocks()
 			if (!blocks.length) {
 				return Promise.resolve(0)
 			}
@@ -206,7 +208,7 @@ export default {
 
 	getFirstUnitNode () {
 		try {
-			const firstBlock = window.wp.data.select('core/block-editor').getBlocks()[0]
+			const firstBlock = getPostContentBlocks()[0]
 
 			return getEditorDocument().getElementById(`block-${firstBlock?.clientId}`) || {}
 		} catch (_e) {

@@ -120,14 +120,23 @@ class Query {
 	 * @since   4.1.3
 	 * @version 5.0.2 Compare excluded term IDs to term_id directly.
 	 * @version 5.0.2 Filter terms by robots meta to match the XML sitemap query.
+	 * @version 5.0.7 Include terms with no posts whose descendants have posts; sort dates with <=>.
 	 *
 	 * @param  string $taxonomy   The taxonomy name.
 	 * @param  array  $attributes The attributes.
 	 * @return array              The term objects.
 	 */
 	public function terms( $taxonomy, $attributes = [] ) {
-		$fields            = 't.term_id, t.name, tt.parent';
-		$termTaxonomyTable = aioseo()->core->db->db->prefix . 'term_taxonomy';
+		// Only hierarchical taxonomies can have an ancestor without posts, so flat ones skip the walk.
+		$termIds = [];
+		if ( is_taxonomy_hierarchical( $taxonomy ) ) {
+			$termIds = $this->getTermIdsWithPosts( $taxonomy );
+			if ( empty( $termIds ) ) {
+				return [];
+			}
+		}
+
+		$fields = 't.term_id, t.name, tt.parent';
 
 		$orderBy = '';
 		switch ( $attributes['order_by'] ) {
@@ -155,15 +164,13 @@ class Query {
 			->start( 'terms as t' )
 			->select( $fields )
 			->join( 'term_taxonomy as tt', 't.term_id = tt.term_id' )
-			->whereRaw( "
-			( `t`.`term_id` IN
-				(
-					SELECT `tt`.`term_id`
-					FROM `$termTaxonomyTable` as tt
-					WHERE `tt`.`taxonomy` = '$taxonomy'
-					AND `tt`.`count` > 0
-				)
-			)" );
+			->where( 'tt.taxonomy', $taxonomy );
+
+		if ( $termIds ) {
+			$query->whereIn( 't.term_id', $termIds );
+		} else {
+			$query->whereRaw( '`tt`.`count` > 0' );
+		}
 
 		// Apply the same row filter as Pro\Sitemap\Query::terms(). Without it this sitemap contradicts
 		// the XML one and the exclusion notices on the Sitemaps screen: a term the settings exclude
@@ -210,11 +217,11 @@ class Query {
 		if ( $shouldSort ) {
 			if ( 'asc' === strtolower( $attributes['order'] ) ) {
 				usort( $terms, function( $term1, $term2 ) {
-					return $term1->timestamp > $term2->timestamp ? 1 : 0;
+					return $term1->timestamp <=> $term2->timestamp;
 				} );
 			} else {
 				usort( $terms, function( $term1, $term2 ) {
-					return $term1->timestamp < $term2->timestamp ? 1 : 0;
+					return $term2->timestamp <=> $term1->timestamp;
 				} );
 			}
 		}
@@ -279,6 +286,44 @@ class Query {
 			->result();
 
 		return ! empty( $post[0]->publish_date ) ? strtotime( $post[0]->publish_date ) : 0;
+	}
+
+	/**
+	 * Returns the IDs of the terms that have posts, plus all of their ancestors.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @param  string $taxonomy The taxonomy name.
+	 * @return int[]            The term IDs.
+	 */
+	private function getTermIdsWithPosts( $taxonomy ) {
+		$rows = aioseo()->core->db
+			->start( 'term_taxonomy' )
+			->select( 'term_id, parent, count' )
+			->where( 'taxonomy', $taxonomy )
+			->run()
+			->result();
+
+		$parents = [];
+		foreach ( $rows as $row ) {
+			$parents[ (int) $row->term_id ] = (int) $row->parent;
+		}
+
+		$termIds = [];
+		foreach ( $rows as $row ) {
+			if ( (int) $row->count < 1 ) {
+				continue;
+			}
+
+			// Walk up until an already-included ancestor, which also guards against corrupt parent loops.
+			$termId = (int) $row->term_id;
+			while ( $termId && ! isset( $termIds[ $termId ] ) ) {
+				$termIds[ $termId ] = true;
+				$termId             = isset( $parents[ $termId ] ) ? $parents[ $termId ] : 0;
+			}
+		}
+
+		return array_keys( $termIds );
 	}
 
 	/**

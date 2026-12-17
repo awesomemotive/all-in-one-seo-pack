@@ -3,10 +3,11 @@ import { findSentenceRanges, matchCase, wordBoundaryPattern } from '@/vue/utils/
 import { isWPBakeryBuilderActive } from '@/vue/utils/context'
 import { requestPostUpdate } from '@/vue/plugins/tru-seo/spellingSuggestions'
 
-import { editStoredBlock, editStoredHtml, parseInert } from './storedHtmlEdit'
+import { breaksFor, editStoredBlock, editStoredHtml, parseInert } from './storedHtmlEdit'
 import { buildMarkupProjection, buildTextStream, escapeText } from '@/vue/plugins/tru-seo/highlighter/textStream'
 import {
 	alignProjectedMarks,
+	isolateRun,
 	clearDecorations as clearDomDecorations,
 	decorateNode,
 	ensureDecorationStyles,
@@ -242,7 +243,7 @@ const isDroppedFromProjection = (node, rootId) => isChrome(node) || isSummaryLab
 // which is what keeps a control block from splitting the sentence it sits inside.
 const projectFull = (node, rootId) => {
 	if (!node) {
-		return { markup: '', text: '' }
+		return { markup: '', text: '', breaks: [] }
 	}
 
 	const substitute = (candidate) => isDroppedFromProjection(candidate, rootId)
@@ -261,10 +262,10 @@ const projectFull = (node, rootId) => {
  *
  * @param {Element} node   The unit's paint node.
  * @param {string}  rootId The unit's own model id.
- * @returns {string} The nbsp-folded stream, the same length as the node's own.
+ * @returns {{text: string, breaks: Array<{offset: number, join: boolean}>}} The nbsp-folded stream, the same length as the node's own, and where formatting splits it.
  */
-const buildAlignmentText = (node, rootId) => {
-	const { text, segments } = buildTextStream(node)
+const buildAlignmentStream = (node, rootId) => {
+	const { text, segments, breaks } = buildTextStream(node)
 	const chars   = foldNbsp(text).split('')
 	const dropped = new Map()
 
@@ -288,7 +289,7 @@ const buildAlignmentText = (node, rootId) => {
 		}
 	}
 
-	return chars.join('')
+	return { text: chars.join(''), breaks }
 }
 
 // The text a param's ROLE is decided against, which deliberately KEEPS the summary labels: in the
@@ -314,20 +315,20 @@ const projectForClassification = (node, rootId) => {
 // elements, whose text is labels rather than content, so there the stored param is the only source
 // that says what the reader sees. An HTML param is projected through the same stream a rendered node
 // goes through, so both surfaces produce the same coordinate space.
-const projectUnitText = (elementNode, ownerId, attrName, stored, mappedDef, contentCount, offCanvas) => {
+const projectUnit = (elementNode, ownerId, attrName, stored, mappedDef, contentCount, offCanvas) => {
 	if (!offCanvas) {
 		const unitNode = resolveUnitNode(elementNode, mappedDef, attrName, contentCount, stored)
 
-		return projectNode(unitNode, ownerId)
+		return projectFull(unitNode, ownerId)
 	}
 
 	if ('string' !== typeof stored) {
-		return ''
+		return { text: '', breaks: [] }
 	}
 
 	return isHtmlParam(mappedDef, attrName)
-		? projectNode(parseParamHtml(stored), null)
-		: normalizeWhitespaces(stored)
+		? projectFull(parseParamHtml(stored), null)
+		: { text: normalizeWhitespaces(stored), breaks: [] }
 }
 
 const projectNode = (node, rootId) => projectFull(node, rootId).text
@@ -349,20 +350,7 @@ const isParamOffCanvas = (elementNode, ownerId, attrName, stored) => {
 
 // Parsed as HTML whatever the param's type: a param sharing its node is rendered inline into it,
 // typically through `wp_kses_post`, so its tags are markup on the page rather than text.
-const projectStoredText = (stored) => 'string' === typeof stored ? projectNode(parseParamHtml(stored), null) : ''
-
-// Blanks a shared node's stream outside the one run this unit's text occupies, so its marks align by
-// the constant offset rather than an occurrence search that cannot tell which param a repeated word
-// belongs to. Left whole when the run is missing or repeated.
-const isolateRun = (rendered, projected) => {
-	const index = projected ? rendered.indexOf(projected) : -1
-
-	if (0 > index || -1 !== rendered.indexOf(projected, index + 1)) {
-		return rendered
-	}
-
-	return ' '.repeat(index) + projected + ' '.repeat(rendered.length - index - projected.length)
-}
+const projectStored = (stored) => 'string' === typeof stored ? projectFull(parseParamHtml(stored), null) : { text: '', breaks: [] }
 
 // Whether a candidate sits inside this element's own chrome, checked by walking to the element
 // rather than by a selector: the chrome is nested several levels deep and its inner nodes carry no
@@ -470,15 +458,16 @@ const buildUnits = () => {
 			// `vc_copyright` renders prefix and postfix as bare text in ONE `<p>`, so no node holds
 			// either alone, and projecting the shared node counted each param's words once per param.
 			const sharesNode = resolved.some((other, otherIndex) => otherIndex !== index && other === resolved[index])
-			const html       = sharesNode && !offCanvas
-				? projectStoredText(params[attrName])
-				: projectUnitText(node, ownerId, attrName, params[attrName], mappedDef, names.length, offCanvas)
+			const projected  = sharesNode && !offCanvas
+				? projectStored(params[attrName])
+				: projectUnit(node, ownerId, attrName, params[attrName], mappedDef, names.length, offCanvas)
 
 			units.push({
 				unitId   : `${ownerId}:${attrName}`,
 				ownerId,
 				attrName,
-				html,
+				html     : projected.text,
+				breaks   : projected.breaks || [],
 				offCanvas,
 				hiddenInView,
 				sharesNode,
@@ -638,12 +627,12 @@ const resolveWriteTarget = (unitId, knownUnit = null) => {
 // mark's own offsets address the unit's PROJECTION, which came from the rendered node, so reusing
 // one here would rewrite whatever happens to sit at that position in the stored param -- and with
 // occurrence 1 rewritten while the user watches the highlight on occurrence 3.
-const locateSentence = (haystack, sentence) => {
+const locateSentence = (haystack, sentence, breaks = []) => {
 	if (!sentence) {
 		return null
 	}
 
-	const found = findSentenceRanges(haystack, sentence)
+	const found = findSentenceRanges(haystack, sentence, breaks)
 
 	return 1 === found.length ? found[0] : null
 }
@@ -994,11 +983,12 @@ export default {
 					// was built with normalizeWhitespaces, which collapses a literal `&nbsp;` entity
 					// to one character where foldNbsp does not, and text carrying one has to fall
 					// through to the occurrence search rather than paint six characters off.
-					const rendered = buildAlignmentText(node, unit.ownerId)
+					const rendered = buildAlignmentStream(node, unit.ownerId)
 					const aligned  = alignProjectedMarks({
-						rendered  : unit.sharesNode ? isolateRun(rendered, unit.html) : rendered,
+						rendered  : unit.sharesNode ? isolateRun(rendered.text, unit.html) : rendered.text,
 						projected : unit.html,
-						marks     : unitMarks
+						marks     : unitMarks,
+						breaks    : rendered.breaks
 					})
 
 					const decorated = decorateNode({ node, marks: aligned.aligned })
@@ -1250,8 +1240,8 @@ export default {
 			let next = null
 
 			if (isHtmlParam(mappedDef, unit.attrName)) {
-				const edited = editStoredHtml(stored, (projected) => {
-					const range = locateSentence(projected, sentence)
+				const edited = editStoredHtml(stored, (projected, breaks) => {
+					const range = locateSentence(projected, sentence, breaksFor(mark, breaks))
 
 					return range ? [ { start: range.start, end: range.end, text: replacement } ] : []
 				})
@@ -1325,25 +1315,11 @@ export default {
 				const { model, stored, mappedDef } = target
 
 				if (isHtmlParam(mappedDef, unit.attrName)) {
-					const edited = editStoredHtml(stored, (projected) => {
-						const pattern = wordBoundaryPattern(word)
-						if (!pattern) {
-							return []
-						}
-
-						const edits = []
-						const regex = new RegExp(pattern, 'gu')
-						let match
-
-						while (null !== (match = regex.exec(projected))) {
-							edits.push({
-								start : match.index,
-								end   : match.index + match[0].length,
-								text  : matchCase(match[0], replacement)
-							})
-						}
-
-						return edits
+					const edited = editStoredHtml(stored, (projected, breaks) => {
+						return findSentenceRanges(projected, word, breaks).map(range => ({
+							...range,
+							text : matchCase(projected.slice(range.start, range.end), replacement)
+						}))
 					})
 
 					if (edited?.html) {

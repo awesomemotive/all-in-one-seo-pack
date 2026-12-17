@@ -3,6 +3,7 @@
 		<base-select
 			:options="excludeOptions"
 			:ajax-search="processGetObjects"
+			:customLabel="searchableLabel"
 			size="medium"
 			multiple
 			:modelValue="getJsonValues(optionName)"
@@ -55,7 +56,7 @@
 			<template #tag="{ option, remove }">
 				<div class="multiselect__tag">
 					<div class="multiselect__tag-value">
-						{{ option.label }} - #{{ option.value }}
+						{{ decodeLabel(option.label) }} - #{{ option.value }}
 					</div>
 
 					<div
@@ -91,6 +92,8 @@ import SvgClose from '@/vue/components/common/svg/Close'
 import SvgExternal from '@/vue/components/common/svg/External'
 
 import { __ } from '@/vue/plugins/translations'
+
+import { decode } from 'he'
 
 import { highlightSearchTerm } from '@/vue/utils/strings'
 
@@ -164,6 +167,12 @@ export default {
 		},
 		getOptionTitle (title, search) {
 			return highlightSearchTerm(title, search)
+		},
+		decodeLabel (label) {
+			return decode(String(label ?? ''))
+		},
+		searchableLabel ({ value, label, slug }) {
+			return `${value} ${label} ${this.decodeLabel(label)} ${slug}`
 		}
 	}
 }

@@ -113,11 +113,165 @@ export const createRangeFromCharOffsets = (parent, startOffset, endOffset) => {
 	return rangeFromStream(parent.ownerDocument, segments, startOffset, endOffset)
 }
 
+// Elements that can't hold a `<span>`. A span wrapping `<tr>`s or `<col>`s makes TinyMCE's serializer
+// drop their wrappers, so the wrap descends past these instead.
+const SPAN_HOSTILE_TAGS = new Set([ 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'COLGROUP', 'OL', 'UL', 'DL' ])
+
+// Guards against unbounded recursion on a pathological tree.
+const MAX_WRAP_DEPTH = 32
+
+const nodeLength = (node) => Node.TEXT_NODE === node.nodeType ? node.length : node.childNodes.length
+
+/**
+ * Lifts each range edge out of any node it sits at the edge of, up to the common ancestor.
+ * NOTE: covers the same characters, but leaves a nested element fully selected instead of
+ * partially, so `surroundContents` can wrap it whole instead of throwing.
+ *
+ * @param {Range} range The range to expand in place.
+ * @returns {void}
+ */
+const expandToNodeBoundaries = (range) => {
+	const ceiling = range.commonAncestorContainer
+
+	while (range.startContainer !== ceiling && 0 === range.startOffset) {
+		range.setStartBefore(range.startContainer)
+	}
+
+	while (range.endContainer !== ceiling && nodeLength(range.endContainer) === range.endOffset) {
+		range.setEndAfter(range.endContainer)
+	}
+}
+
+/**
+ * Narrows a range so it doesn't extend past another range's boundaries.
+ *
+ * @param {Range} part  The range to narrow in place.
+ * @param {Range} range The bounding range.
+ * @returns {Range} The narrowed range.
+ */
+const clipToRange = (part, range) => {
+	if (0 > part.compareBoundaryPoints(Range.START_TO_START, range)) {
+		part.setStart(range.startContainer, range.startOffset)
+	}
+	if (0 < part.compareBoundaryPoints(Range.END_TO_END, range)) {
+		part.setEnd(range.endContainer, range.endOffset)
+	}
+
+	return part
+}
+
+/**
+ * Checks whether a range only partially selects an element, so wrapping it whole would tear it.
+ *
+ * @param {Range} range The range.
+ * @param {Node}  node  The child node to check.
+ * @returns {boolean} Whether the node is a partially selected element.
+ */
+const isPartiallySelectedElement = (range, node) => {
+	if (Node.ELEMENT_NODE !== node.nodeType) {
+		return false
+	}
+
+	const whole = node.ownerDocument.createRange()
+	whole.selectNode(node)
+
+	return 0 < range.compareBoundaryPoints(Range.START_TO_START, whole) ||
+		0 > range.compareBoundaryPoints(Range.END_TO_END, whole)
+}
+
+/**
+ * Checks whether a range covers any character the text stream counts.
+ * NOTE: `toString()` skips emoji `<img>`s, which the stream counts as their `alt`.
+ *
+ * @param {Range} range The range.
+ * @returns {boolean} Whether the range has content.
+ */
+const hasContent = (range) => '' !== range.toString() || !!range.cloneContents().querySelector('img')
+
+/**
+ * Wraps a range in one annotation span, splitting it only where one span would land under a
+ * span-hostile element or tear a partially selected one.
+ * NOTE: a broad mark must stay one span enclosing narrower ones, since the click handler
+ * resolves to the innermost mark.
+ *
+ * @param {Document} doc      The document owning the range.
+ * @param {Range}    range    The range to wrap.
+ * @param {Function} makeSpan Builds a fresh annotation span.
+ * @param {number}   [depth]  Current recursion depth.
+ * @returns {void}
+ */
+const wrapRange = (doc, range, makeSpan, depth = 0) => {
+	// A clipped part can cover only an element boundary; wrapping it would leave an empty span.
+	if (range.collapsed || !hasContent(range)) {
+		return
+	}
+
+	expandToNodeBoundaries(range)
+
+	const container   = range.commonAncestorContainer
+	const host        = Node.TEXT_NODE === container.nodeType ? container.parentNode : container
+	const canHoldSpan = host && !SPAN_HOSTILE_TAGS.has(host.nodeName)
+
+	if (canHoldSpan) {
+		try {
+			range.surroundContents(makeSpan())
+
+			return
+		} catch (_e) {
+			// An element is only partially selected; descend past it.
+		}
+	}
+
+	if (MAX_WRAP_DEPTH <= depth) {
+		return
+	}
+
+	// Clip every part before wrapping any: a wrap moves the boundary points of `range`.
+	// Descend only into partially selected elements (or every child of a span-hostile host). The
+	// children between them stay one part, wrapped whole, so a narrower mark among them stays innermost.
+	const parts = []
+	let run     = null
+	for (const child of container.childNodes) {
+		if (!range.intersectsNode(child)) {
+			continue
+		}
+
+		if (canHoldSpan && !isPartiallySelectedElement(range, child)) {
+			if (!run) {
+				run = doc.createRange()
+				run.setStartBefore(child)
+			}
+			run.setEndAfter(child)
+
+			continue
+		}
+
+		if (run) {
+			parts.push(clipToRange(run, range))
+			run = null
+		}
+
+		const part = doc.createRange()
+		part.selectNodeContents(child)
+		parts.push(clipToRange(part, range))
+	}
+
+	if (run) {
+		parts.push(clipToRange(run, range))
+	}
+
+	for (const part of parts) {
+		wrapRange(doc, part, makeSpan, depth + 1)
+	}
+}
+
 /**
  * Wraps text in a TinyMCE editor at the given highlight mark range using
  * direct DOM manipulation (Range API). This bypasses TinyMCE's Selection
  * and Annotator APIs to prevent internal state corruption and event
  * cascades that can trigger editor re-initialization.
+ *
+ * NOTE: a mark may paint as more than one span ({@see wrapRange}).
  *
  * When `segments` are provided (from `buildTextStream`), the range is
  * resolved via O(log n) binary search over the cached map — keeping the
@@ -158,18 +312,16 @@ export const annotateTinyMce = (highlightMark, editor, sourcePrefix, segments = 
 		)
 	}
 
-	const span = doc.createElement('span')
-	span.className = `mce-annotation annotation-text annotation-text-${source}`
-	span.setAttribute('data-mce-annotation', source)
-	span.setAttribute('data-mce-annotation-uid', String(highlightMark.id))
+	const makeSpan = () => {
+		const span = doc.createElement('span')
+		span.className = `mce-annotation annotation-text annotation-text-${source}`
+		span.setAttribute('data-mce-annotation', source)
+		span.setAttribute('data-mce-annotation-uid', String(highlightMark.id))
 
-	try {
-		range.surroundContents(span)
-	} catch (_e) {
-		const fragment = range.extractContents()
-		span.appendChild(fragment)
-		range.insertNode(span)
+		return span
 	}
+
+	wrapRange(doc, range, makeSpan)
 }
 
 /**

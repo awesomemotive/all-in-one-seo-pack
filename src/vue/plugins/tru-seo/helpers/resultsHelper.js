@@ -259,8 +259,17 @@ export function updateStoreWithResults (results) {
 		general : Object.fromEntries(results.allResults)
 	}
 
-	// Additional keywords analysis
-	postEditorStore.currentPost.additional_keywords = results.additionalKeywordsResults
+	// Merge onto the current list rather than replacing it. `additional_keywords` is both the
+	// user's keyword list and the analysis's own input, so a result computed from an older
+	// snapshot would delete keywords added since — permanently, because the next analysis then
+	// reads the already-truncated list. Mapping over the current list also keeps deletions and
+	// renames, and ignores results for words that are no longer there.
+	const analysedKeywords = new Map((results.additionalKeywordsResults || []).map(result => [ result.word, result ]))
+	postEditorStore.currentPost.additional_keywords = (postEditorStore.currentPost.additional_keywords || []).map(keyword => {
+		const analysed = analysedKeywords.get(keyword.word)
+
+		return analysed ? { ...keyword, score: analysed.score, items: analysed.items } : keyword
+	})
 
 	setTruSeoSidebarButtonScore(results.seoScore)
 }

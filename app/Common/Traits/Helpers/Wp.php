@@ -1453,16 +1453,43 @@ trait Wp {
 	/**
 	 * Checks whether a tagline is the WordPress default in English or any installed language.
 	 *
-	 * @since 5.0.6
+	 * @since   5.0.6
+	 * @version 5.0.7 Trim the tagline and the defaults; match the multisite default with the network name;
+	 *                decode all HTML entities on both sides.
 	 *
 	 * @param  string $tagline The tagline, as stored.
 	 * @return bool            Whether it's the default.
 	 */
 	public function isDefaultTagline( $tagline ) {
-		// The stored tagline is HTML-escaped, while the translations are raw.
-		$tagline = wp_specialchars_decode( (string) $tagline, ENT_QUOTES );
+		$tagline  = $this->normalizeTaglineForComparison( $tagline );
+		$defaults = $this->getWordPressDefaultVariants( 'Just another WordPress site' );
 
-		return in_array( $tagline, $this->getWordPressDefaultVariants( 'Just another WordPress site' ), true );
+		$network = is_multisite() ? get_network() : null;
+		if ( $network && '' !== (string) $network->site_name ) {
+			$networkName = html_entity_decode( (string) $network->site_name, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			foreach ( $this->getWordPressDefaultVariants( 'Just another %s site' ) as $format ) {
+				// str_replace() and not sprintf(), so a translation with a stray placeholder can't throw.
+				$defaults[] = str_replace( [ '%1$s', '%s' ], $networkName, $format );
+			}
+		}
+
+		return in_array( $tagline, array_map( [ $this, 'normalizeTaglineForComparison' ], $defaults ), true );
+	}
+
+	/**
+	 * Decodes all HTML entities in a tagline and trims it, for comparison only.
+	 *
+	 * NOTE: Some translations hold entities (e.g. Polish `&#8222;%s&#8221;`), which core stores as written and
+	 * Settings > General saves as the real characters. Core also writes a default untrimmed and Settings > General
+	 * trims it on save, and some translations (e.g. the Hebrew multisite default) start with a space.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @param  string $tagline The tagline or default.
+	 * @return string          The decoded, trimmed text. Never output it.
+	 */
+	private function normalizeTaglineForComparison( $tagline ) {
+		return trim( html_entity_decode( (string) $tagline, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
 	}
 
 	/**

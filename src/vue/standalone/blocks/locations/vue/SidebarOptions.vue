@@ -20,6 +20,9 @@ import {
 } from '@/vue/stores'
 
 import BaseSelect from '@/vue/components/common/base/Select'
+
+import { decode } from 'he'
+
 export default {
 	setup () {
 		return {
@@ -58,7 +61,7 @@ export default {
 			this.$root.$data.categories.forEach(category => {
 				this.locationCategories.push({
 					value : category.id,
-					label : category.name
+					label : decode(category.name)
 				})
 			})
 		}

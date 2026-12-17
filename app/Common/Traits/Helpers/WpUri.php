@@ -451,6 +451,9 @@ trait WpUri {
 		// This will otherwise mess with things like license activation requests and redirects.
 		$homeUrl = $this->getHomeUrl( true );
 
+		// Sites served over both schemes send permalinks that don't match the stored home URL's scheme.
+		$permalink = set_url_scheme( (string) $permalink, wp_parse_url( $homeUrl, PHP_URL_SCHEME ) );
+
 		return $this->leadingSlashIt( str_replace( $homeUrl, '', $permalink ) );
 	}
 

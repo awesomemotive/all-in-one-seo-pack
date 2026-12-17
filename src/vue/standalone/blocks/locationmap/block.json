@@ -32,8 +32,7 @@
 			"default" : "450px"
 		},
 		"label" : {
-			"type"    : "string",
-			"default" : null
+			"type"    : "string"
 		},
 		"dataObject" : {
 			"type"    : "string",

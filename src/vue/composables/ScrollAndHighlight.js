@@ -6,6 +6,8 @@ import {
 
 import { useScrollTo } from '@/vue/composables/ScrollTo'
 
+import { openMetaBoxesPanel } from '@/vue/utils/metabox'
+
 import {
 	getParams,
 	removeParam
@@ -46,17 +48,22 @@ export const useScrollAndHighlight = (params = {}) => {
 		const scroll = getParams()['aioseo-scroll'] || history.state?.scroll || rootStore.navigate.scroll
 		if (scroll && 'string' === typeof scroll) {
 			setTimeout(() => {
-				useScrollTo().scrollTo(scroll, {
-					mods : {
-						scrollMarginClass : 'aioseo-scroll-and-highlight-margin',
-						timeout           : scrollTimeout
-					}
-				})
+				// A collapsed panel hides the target, so give the editor a moment to render it before scrolling.
+				const panelDelay = openMetaBoxesPanel(document.getElementById(scroll)) ? 300 : 0
 
-				removeParam('aioseo-scroll')
-				delete history.state?.scroll
-				rootStore.navigate.scroll = null
-				running.value = false
+				setTimeout(() => {
+					useScrollTo().scrollTo(scroll, {
+						mods : {
+							scrollMarginClass : 'aioseo-scroll-and-highlight-margin',
+							timeout           : scrollTimeout
+						}
+					})
+
+					removeParam('aioseo-scroll')
+					delete history.state?.scroll
+					rootStore.navigate.scroll = null
+					running.value = false
+				}, panelDelay)
 			}, scrollTimeout)
 		}
 
@@ -67,6 +74,7 @@ export const useScrollAndHighlight = (params = {}) => {
 				const elements = document.querySelectorAll(`#${highlight.replace(/,/g, ', #').replace(/%2C/ig, ', #')}`)
 				if (elements.length) {
 					elements.forEach(element => {
+						openMetaBoxesPanel(element)
 						element.classList.add('aioseo-row-highlight')
 						setTimeout(() => {
 							element.classList.remove('aioseo-row-highlight')

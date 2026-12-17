@@ -314,7 +314,13 @@ export default {
 			return 'svg-circle-check'
 		},
 		isCheckEligible () {
-			return !!this.rootStore.truseoData?.truseo?.general &&
+			// Check the raw payload: the server sends '' where there's no analysis (e.g. the Posts page or a
+			// latest-posts homepage), and null for a post or term with no saved analysis yet. The
+			// truseoData getter always builds a general object.
+			const truseo = this.rootStore.aioseo?.truseo
+
+			return '' !== truseo &&
+				undefined !== truseo &&
 				this.rootStore.aioseo.aioseoPageAnalysis
 		}
 	}

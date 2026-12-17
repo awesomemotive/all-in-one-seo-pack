@@ -61,7 +61,9 @@
 			<p class="title">{{ strings.label }}</p>
 			<base-input
 				size="small"
-				v-model="$root.$data.label"
+				:modelValue="$root.$data.label"
+				@update:modelValue="value => $root.$data.label = value || undefined"
+				:placeholder="strings.defaultLabel"
 			/>
 		</div>
 	</div>
@@ -79,6 +81,8 @@ import BaseToggle from '@/vue/components/common/base/Toggle'
 import CoreImageUploader from '@/vue/components/common/core/ImageUploader'
 
 import { __, sprintf } from '@/vue/plugins/translations'
+
+import { decode } from 'he'
 
 const td = import.meta.env.VITE_TEXTDOMAIN
 
@@ -113,7 +117,8 @@ export default {
 					'<strong>',
 					'</strong>'
 				),
-				label : __('Label', td)
+				label        : __('Label', td),
+				defaultLabel : __('Our location:', td)
 			}
 		}
 	},
@@ -140,7 +145,7 @@ export default {
 			this.$root.$data.locations.forEach(location => {
 				this.locationsList.push({
 					value : location.id,
-					label : location.title.rendered
+					label : decode(location.title.rendered)
 				})
 			})
 		}

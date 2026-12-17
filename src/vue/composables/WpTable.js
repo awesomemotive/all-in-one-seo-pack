@@ -44,11 +44,12 @@ export const useWpTable = (params = {}) => {
 			})
 	}
 
-	const processAdditionalFilters = ({ filters, term = null, number = null }) => {
+	// CoreWpTable emits `searchTerm`/`pageNumber`; direct callers pass `term`/`number`.
+	const processAdditionalFilters = ({ filters, term = null, number = null, searchTerm: emittedTerm = null, pageNumber: emittedNumber = null }) => {
 		wpTableLoading.value  = true
 		selectedFilters.value = filters
-		searchTerm.value      = term ?? searchTerm.value
-		pageNumber.value      = number ?? pageNumber.value
+		searchTerm.value      = term ?? emittedTerm ?? searchTerm.value
+		pageNumber.value      = number ?? emittedNumber ?? pageNumber.value
 
 		processFetchTableData(filters)
 			.then(() => (wpTableLoading.value = false))

@@ -106,7 +106,9 @@
 					<label>{{ strings.addressLabel }}</label>
 					<base-input
 						size="small"
-						v-model="$root.$data.addressLabel"
+						:modelValue="$root.$data.addressLabel"
+						@update:modelValue="value => $root.$data.addressLabel = value || undefined"
+						:placeholder="defaultLabels.addressLabel"
 					/>
 				</div>
 
@@ -114,7 +116,9 @@
 					<label>{{ strings.vatIdLabel }}</label>
 					<base-input
 						size="small"
-						v-model="$root.$data.vatIdLabel"
+						:modelValue="$root.$data.vatIdLabel"
+						@update:modelValue="value => $root.$data.vatIdLabel = value || undefined"
+						:placeholder="defaultLabels.vatIdLabel"
 					/>
 				</div>
 
@@ -122,7 +126,9 @@
 					<label>{{ strings.taxIdLabel }}</label>
 					<base-input
 						size="small"
-						v-model="$root.$data.taxIdLabel"
+						:modelValue="$root.$data.taxIdLabel"
+						@update:modelValue="value => $root.$data.taxIdLabel = value || undefined"
+						:placeholder="defaultLabels.taxIdLabel"
 					/>
 				</div>
 
@@ -130,7 +136,9 @@
 					<label>{{ strings.phoneLabel }}</label>
 					<base-input
 						size="small"
-						v-model="$root.$data.phoneLabel"
+						:modelValue="$root.$data.phoneLabel"
+						@update:modelValue="value => $root.$data.phoneLabel = value || undefined"
+						:placeholder="defaultLabels.phoneLabel"
 					/>
 				</div>
 
@@ -138,7 +146,9 @@
 					<label>{{ strings.faxLabel }}</label>
 					<base-input
 						size="small"
-						v-model="$root.$data.faxLabel"
+						:modelValue="$root.$data.faxLabel"
+						@update:modelValue="value => $root.$data.faxLabel = value || undefined"
+						:placeholder="defaultLabels.faxLabel"
 					/>
 				</div>
 
@@ -146,7 +156,9 @@
 					<label>{{ strings.emailLabel }}</label>
 					<base-input
 						size="small"
-						v-model="$root.$data.emailLabel"
+						:modelValue="$root.$data.emailLabel"
+						@update:modelValue="value => $root.$data.emailLabel = value || undefined"
+						:placeholder="defaultLabels.emailLabel"
 					/>
 				</div>
 			</div>
@@ -166,6 +178,8 @@ import BaseToggle from '@/vue/components/common/base/Toggle'
 
 import { __ } from '@/vue/plugins/translations'
 
+import { decode } from 'he'
+
 const td = import.meta.env.VITE_TEXTDOMAIN
 
 export default {
@@ -183,7 +197,16 @@ export default {
 	data () {
 		return {
 			locationsList : [],
-			strings       : {
+			// Mirrors the server defaults, which apply while a label is left unset.
+			defaultLabels : {
+				addressLabel : __('Address:', td),
+				vatIdLabel   : __('VAT ID:', td),
+				taxIdLabel   : __('Tax ID:', td),
+				phoneLabel   : __('Phone:', td),
+				faxLabel     : __('Fax:', td),
+				emailLabel   : __('Email:', td)
+			},
+			strings : {
 				selectLocation : this.rootStore.aioseo.localBusiness.postTypeSingleLabel,
 				showLabels     : __('Show labels', td),
 				showIcons      : __('Show icons', td),
@@ -229,7 +252,7 @@ export default {
 			this.$root.$data.locations.forEach(location => {
 				this.locationsList.push({
 					value : location.id,
-					label : location.title.rendered
+					label : decode(location.title.rendered)
 				})
 			})
 		}

@@ -124,6 +124,17 @@ class Cache {
 	}
 
 	/**
+	 * Forgets the availability of the cache tables so the next call checks them again.
+	 *
+	 * @since {next}
+	 *
+	 * @return void
+	 */
+	public function resetTableAvailability() {
+		self::$useTransientFallback = [];
+	}
+
+	/**
 	 * Returns the cache value for a name if it exists and is not expired.
 	 *
 	 * @since 4.1.5
@@ -403,9 +414,9 @@ class Cache {
 			return;
 		}
 
-		aioseo()->core->db->delete( $this->table )
-			->whereLike( 'name', $prefix . '%', true )
-			->run();
+		$this->deleteInBatches( function ( $query ) use ( $prefix ) {
+			return $query->whereLike( 'name', $prefix . '%', true );
+		} );
 
 		$this->clearStaticPrefix( $prefix );
 	}
@@ -478,9 +489,67 @@ class Cache {
 	 * @return void
 	 */
 	public function prune() {
-		aioseo()->core->db->delete( $this->getTableName() )
-			->whereRaw( '( `expiration` IS NOT NULL AND expiration <= \'' . aioseo()->helpers->timeToMysql( time() ) . '\' )' )
-			->run();
+		$now = aioseo()->helpers->timeToMysql( time() );
+
+		$this->deleteInBatches( function ( $query ) use ( $now ) {
+			return $query->whereRaw( '( `expiration` IS NOT NULL AND expiration <= \'' . $now . '\' )' );
+		} );
+	}
+
+	/**
+	 * Deletes cache rows in small batches so no statement holds row locks for long.
+	 *
+	 * NOTE: Each batch deletes by primary key, so concurrent prune() and clearPrefix() calls lock rows in the same order.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @param  callable $addWhere Receives a query and returns it with the WHERE clause that matches the rows to delete.
+	 * @return void
+	 */
+	private function deleteInBatches( $addWhere ) {
+		$batchSize  = 1000;
+		$maxRetries = 3;
+		$retries    = 0;
+
+		while ( true ) {
+			// A plain SELECT is a non-locking read; locking DELETEs walking the name and expiration indexes deadlocked each other.
+			$ids = $addWhere( aioseo()->core->db->start( $this->table )->select( 'id' ) )
+				->limit( $batchSize )
+				->resetCache()
+				->run( true, 'col' )
+				->result();
+
+			if ( empty( $ids ) ) {
+				return;
+			}
+
+			$ids = array_map( 'intval', $ids );
+			sort( $ids );
+
+			// The WHERE clause is repeated so a row refreshed since the SELECT is kept.
+			$query = $addWhere( aioseo()->core->db->delete( $this->table ) )
+				->whereIn( 'id', $ids )
+				->run();
+
+			$error = $query->db->last_error;
+			if ( '' === $error ) {
+				if ( count( $ids ) < $batchSize ) {
+					return;
+				}
+
+				$retries = 0;
+
+				continue;
+			}
+
+			// A lock wait timeout has already waited the full innodb_lock_wait_timeout, so only deadlocks are retried.
+			if ( $retries >= $maxRetries || false === stripos( $error, 'Deadlock found' ) ) {
+				return;
+			}
+
+			$retries++;
+			usleep( 100000 * $retries );
+		}
 	}
 
 	/**

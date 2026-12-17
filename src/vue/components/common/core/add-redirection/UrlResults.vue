@@ -40,8 +40,7 @@
 </template>
 
 <script>
-import { escapeRegExp } from 'lodash-es'
-import { stripMarkup } from '@/vue/utils/strings'
+import { highlightSearchTerm } from '@/vue/utils/strings'
 import CoreProBadge from '@/vue/components/common/core/ProBadge'
 import SvgExternal from '@/vue/components/common/svg/External'
 
@@ -73,12 +72,7 @@ export default {
 	},
 	methods : {
 		getOptionTitle (title) {
-			// First, sanitize the title and URL. We must do this as we'll be using the result of this method in a v-safe-html directive.
-			title     = stripMarkup(title)
-			const url = stripMarkup(this.url)
-
-			const regex = new RegExp(`(${escapeRegExp(url)})`, 'gi')
-			return title.replace(regex, '<span class="search-term">$1</span>')
+			return highlightSearchTerm(title, this.url)
 		},
 		getStatusLabel (status) {
 			switch (status.toLowerCase()) {

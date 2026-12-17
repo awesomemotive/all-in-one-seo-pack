@@ -51,8 +51,7 @@
 			"default" : true
 		},
 		"label" : {
-			"type"    : "string",
-			"default" : null
+			"type"    : "string"
 		},
 		"dataObject" : {
 			"type"    : "string",

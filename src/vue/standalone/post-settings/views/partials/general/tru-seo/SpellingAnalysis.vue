@@ -307,7 +307,7 @@ const hiddenCounts = computed(() => {
 
 	if (units.some(unit => unit.hiddenInView)) {
 		for (const { word, count } of words.value) {
-			counts.set(word, countHiddenSentences(Array(count).fill(word), units))
+			counts.set(word, countHiddenSentences(Array(count).fill(word), units, { spelling: true }))
 		}
 	}
 

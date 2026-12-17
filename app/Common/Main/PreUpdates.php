@@ -361,6 +361,9 @@ class PreUpdates {
 		// Use dbDelta to create the cache table based on schema definition.
 		$schema = aioseo()->dbSchema->getCacheTableSchema();
 		dbDelta( $schema );
+
+		// The table may have been unusable earlier in this request, so check it again on the next call.
+		aioseo()->core->cache->resetTableAvailability();
 	}
 
 	/**

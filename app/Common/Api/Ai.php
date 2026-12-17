@@ -543,7 +543,7 @@ class Ai {
 		$postId          = ! empty( $body['postId'] ) ? (int) $body['postId'] : 0;
 		$selectedImageId = ! empty( $body['selectedImageId'] ) ? (int) $body['selectedImageId'] : 0;
 
-		$allowedModels = [ 'gemini-3.1-flash-image', 'gpt-image-2' ];
+		$allowedModels = [ 'gemini-3.1-flash-image', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst' ];
 		$model         = ! empty( $body['model'] ) ? sanitize_text_field( $body['model'] ) : 'gemini-3.1-flash-image';
 		if ( ! in_array( $model, $allowedModels, true ) ) {
 			$model = 'gemini-3.1-flash-image';

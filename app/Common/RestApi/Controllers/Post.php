@@ -205,6 +205,7 @@ class Post extends Base {
 	 *
 	 * @since   4.9.8
 	 * @version 5.0.3 Sets queried_object_id instead of get_queried_object_id.
+	 * @version 5.0.7 Reads the post type from the post instead of the response data.
 	 *
 	 * @param  array $postArr The post array.
 	 * @return void
@@ -224,7 +225,7 @@ class Post extends Base {
 		$wp_query->is_single             = true;
 		$wp_query->is_singular           = true;
 
-		if ( 'page' === $postArr['type'] ) {
+		if ( 'page' === $post->post_type ) {
 			$wp_query->is_page = true;
 		}
 		// phpcs:enable Squiz.NamingConventions.ValidVariableName

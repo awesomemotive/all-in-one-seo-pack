@@ -24,7 +24,7 @@ import {
 	foldNbsp
 } from './domDecorator'
 
-import { editStoredHtml, parseInert } from './storedHtmlEdit'
+import { breaksFor, editStoredHtml, parseInert } from './storedHtmlEdit'
 
 // Read from the experiment flag, not from V4's packages: those are footer scripts that land
 // after resolveAdapter() has already memoised its answer, which would pin V3 for the page.
@@ -221,13 +221,22 @@ const walkElements = (api) => {
 
 // foldNbsp, not normalizeWhitespaces: this is the space a mark's `range` indexes, and folding a
 // literal six-character `&nbsp;` to one would put every later offset five characters early.
-const projectHtml = (html) => (html ? foldNbsp(buildTextStream(parseInert(html)).text) : '')
+// `breaks` stay valid in the folded text, which keeps the stream's length.
+const projectHtml = (html) => {
+	if (!html) {
+		return { text: '', breaks: [] }
+	}
+
+	const stream = buildTextStream(parseInert(html))
+
+	return { text: foldNbsp(stream.text), breaks: stream.breaks }
+}
 
 // A `string` prop holds plain text, so parsing it would silently eat anything shaped like a
 // tag; only `html-v3` and `escaped-html` content is markup.
 const projectPropText = (value) => {
 	if (isStringPropValue(value)) {
-		return foldNbsp(value.value || '')
+		return { text: foldNbsp(value.value || ''), breaks: [] }
 	}
 
 	if (isHtmlPropValue(value)) {
@@ -238,7 +247,7 @@ const projectPropText = (value) => {
 		return projectHtml(value.value || '')
 	}
 
-	return ''
+	return { text: '', breaks: [] }
 }
 
 // The `[data-id]` wrapper — the element's node in the canvas, NOT necessarily the node marks
@@ -279,7 +288,9 @@ const readAtomicProp = (api, schema, inlineEditable, ownerId, attrName) => {
 		return null
 	}
 
-	return { value, text: projectPropText(value) }
+	const projected = projectPropText(value)
+
+	return { value, text: projected.text, breaks: projected.breaks }
 }
 
 // The projection alone. Null means "not atomic content"; '' means "empty atomic content".
@@ -436,7 +447,7 @@ const eachAtomicProp = (api, visit) => {
 			for (const attrName of Object.keys(schema)) {
 				const read = readAtomicProp(api, schema, inlineEditable, element.id, attrName)
 				if (read) {
-					visit({ ownerId: element.id, attrName, value: read.value, text: read.text })
+					visit({ ownerId: element.id, attrName, value: read.value, text: read.text, breaks: read.breaks })
 				}
 			}
 		} catch (_e) {
@@ -450,12 +461,13 @@ const eachAtomicProp = (api, visit) => {
 const getAtomicUnits = (api) => {
 	const units = []
 
-	eachAtomicProp(api, ({ ownerId, attrName, text }) => {
+	eachAtomicProp(api, ({ ownerId, attrName, text, breaks }) => {
 		units.push({
 			unitId   : `${ownerId}:${attrName}`,
 			ownerId,
 			attrName,
 			html     : text,
+			breaks,
 			writable : true,
 			getNode  : () => resolveElementNode(ownerId)
 		})
@@ -833,7 +845,7 @@ const writeReplacements = (props, value, plan) => {
 //
 // NOTE: falls back to a search only when the sentence occurs exactly once, so a fix never lands
 // on a different occurrence than the one highlighted.
-const resolveMarkRange = (projected, mark) => {
+const resolveMarkRange = (projected, mark, breaks) => {
 	const sentence = 'string' === typeof mark?.sentence && mark.sentence ? mark.sentence : null
 	if (!sentence) {
 		return null
@@ -846,7 +858,7 @@ const resolveMarkRange = (projected, mark) => {
 		return { start, end }
 	}
 
-	const found = findSentenceRanges(projected, sentence)
+	const found = findSentenceRanges(projected, sentence, breaksFor(mark, breaks))
 
 	return 1 === found.length ? found[0] : null
 }
@@ -907,8 +919,8 @@ const replaceOneMark = async (mark, replacement) => {
 		return false
 	}
 
-	const written = writeReplacements(props, read.value, (projected) => {
-		const range = resolveMarkRange(projected, mark)
+	const written = writeReplacements(props, read.value, (projected, breaks) => {
+		const range = resolveMarkRange(projected, mark, breaks)
 
 		return range ? [ { start: range.start, end: range.end, text: replacement } ] : []
 	})
@@ -954,7 +966,7 @@ const replaceAtomicOccurrences = (word, replacement, writtenOwners = null) => {
 	// The whole-canvas fallback appears in no walk, so it is never written.
 	eachAtomicProp(api, ({ ownerId, attrName, value }) => {
 		try {
-			const written = writeReplacements(props, value, (projected) => findSentenceRanges(projected, word)
+			const written = writeReplacements(props, value, (projected, breaks) => findSentenceRanges(projected, word, breaks)
 				.map(range => ({
 					start : range.start,
 					end   : range.end,
@@ -1338,10 +1350,12 @@ export default {
 						continue
 					}
 
+					const stream  = buildTextStream(node)
 					const aligned = alignProjectedMarks({
-						rendered : foldNbsp(buildTextStream(node).text),
+						rendered : foldNbsp(stream.text),
 						projected,
-						marks    : unitMarks
+						marks    : unitMarks,
+						breaks   : stream.breaks
 					})
 
 					// Through refuseOne, so the aligner's refusals clear their node too.

@@ -141,7 +141,8 @@ export const useAiImageGeneratorStore = defineStore('AiImageGeneratorStore', {
 				getAspectRatioFromDimensions,
 				imageQualityOptions,
 				imageAspectRatioOptions,
-				imageModelOptions
+				imageModelOptions,
+				getImageModelOption
 			} = useAiContent()
 
 			const optionsStore = useOptionsStore()
@@ -150,7 +151,7 @@ export const useAiImageGeneratorStore = defineStore('AiImageGeneratorStore', {
 
 			this.form.prompt.value  = image?.prompt || ''
 			this.form.quality.value = imageQualityOptions.find(o => o.value === image?.quality) || imageQualityOptions.find(o => o.value === optionsStore.options.aiContent.imageQuality) || imageQualityOptions[0]
-			this.form.model.value   = imageModelOptions.find(o => o.value === image?.model) || imageModelOptions.find(o => o.value === optionsStore.options.aiContent.imageModel) || imageModelOptions[0]
+			this.form.model.value   = getImageModelOption(image?.model) || getImageModelOption(optionsStore.options.aiContent.imageModel) || imageModelOptions[0]
 
 			const aspectRatioValue = image?.aspectRatio || getAspectRatioFromDimensions(image?.width, image?.height)
 
@@ -262,12 +263,13 @@ export const useAiImageGeneratorStore = defineStore('AiImageGeneratorStore', {
 			const {
 				imageQualityOptions,
 				imageAspectRatioOptions,
-				imageModelOptions
+				imageModelOptions,
+				getImageModelOption
 			} = useAiContent()
 
 			this.form.quality.value     = imageQualityOptions.find(o => o.value === optionsStore.options.aiContent.imageQuality) || imageQualityOptions[0]
 			this.form.aspectRatio.value = imageAspectRatioOptions.find(o => o.value === optionsStore.options.aiContent.imageAspectRatio)
-			this.form.model.value       = imageModelOptions.find(o => o.value === optionsStore.options.aiContent.imageModel) || imageModelOptions[0]
+			this.form.model.value       = getImageModelOption(optionsStore.options.aiContent.imageModel) || imageModelOptions[0]
 		}
 	}
 })

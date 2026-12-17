@@ -407,7 +407,7 @@
 
 						<div class="aioseo-settings-content aioseo-settings-content--gap">
 							<base-editor
-								:modelValue="inputPasteRobotsTxtText"
+								:modelValue="inputPasteRobotsTxtHtml"
 								@update:modelValue="v => onChangeInputPasteRobotsTxtText(v)"
 								:line-numbers="true"
 								:minimum-line-numbers="10"
@@ -558,7 +558,7 @@ export default {
 			},
 			forceRobotsDetectedAlert    : false,
 			inputImportRobotsTxtFromUrl : '',
-			inputPasteRobotsTxtText     : '',
+			inputPasteRobotsTxtHtml     : '',
 			license,
 			loading                     : {
 				btnDeleteRobotsTxt          : false,
@@ -653,6 +653,14 @@ export default {
 			}
 
 			return this.errors.importRobotsTxtFromUrl || this.errors.pasteRobotsTxtText
+		},
+		inputPasteRobotsTxtText () {
+			// The editor emits innerHTML, which escapes only &, < and >. Decode &amp; last so typed entities survive.
+			return this.inputPasteRobotsTxtHtml
+				.replace(/&lt;/g, '<')
+				.replace(/&gt;/g, '>')
+				.replace(/&amp;/g, '&')
+				.replace(/#[^\n\r]*/g, '')
 		},
 		getOptions () {
 			return 'network' === this.networkStore.currentSite?.blog_id ? this.networkStore.getNetworkRobots : this.optionsStore.options.tools.robots
@@ -950,7 +958,8 @@ export default {
 			}
 		},
 		onChangeInputPasteRobotsTxtText (value) {
-			this.inputPasteRobotsTxtText = value.replace(/#[^\n\r]*/g, '')
+			// Kept as the editor's HTML: the editor reads its value back as HTML when the modal reopens.
+			this.inputPasteRobotsTxtHtml = value
 			this.errors.pasteRobotsTxtText = null
 			if (this.inputPasteRobotsTxtText && !this.inputPasteRobotsTxtText.match(/^\s*user-agent:\s*./gi)) {
 				this.errors.pasteRobotsTxtText = this.strings.userAgentNotFound

@@ -128,7 +128,11 @@ export const useRedirect = () => {
 		const redirectsStore = useRedirectsStore()
 		if (0 < redirectsStore?.protectedPaths.length) {
 			const normalizedPaths = redirectsStore.protectedPaths.map(path => path.replace(/\/$/, ''))
-			if (redirect.url.url.match(new RegExp('^(' + normalizedPaths.join('|') + ')'))) {
+
+			// Saving trims and then prepends the leading slash, so check the source the way it will be stored.
+			const trimmedSource = redirect.url.regex ? redirect.url.url : redirect.url.url.trim()
+			const source        = !redirect.url.regex && !trimmedSource.startsWith('/') ? '/' + trimmedSource : trimmedSource
+			if (source.match(new RegExp('^(' + normalizedPaths.join('|') + ')'))) {
 				errors.push(__('Your source is a protected path and cannot be redirected.', td))
 			}
 		}

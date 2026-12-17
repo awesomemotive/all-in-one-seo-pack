@@ -23,7 +23,8 @@ const strings = {
 	editWithAI     : __('Edit with AI', td)
 }
 
-let isImageBlockToolbarExtended = false
+let isImageBlockToolbarExtended = false,
+	isFeaturedImageFieldExtended = false
 
 // React 18 (WP 6.2+) ships `wp.element.createRoot`; fall back to the legacy
 // `render`/`unmountComponentAtNode` pair for older WordPress installs.
@@ -192,6 +193,48 @@ export const extendImageBlockPlaceholder = () => {
 	})
 }
 
+// WP 7.2+ renders the featured image as a DataForm field, so the legacy container
+// queried in extendFeaturedImageButton() no longer exists there.
+const extendFeaturedImageField = () => {
+	if (isFeaturedImageFieldExtended) {
+		return
+	}
+
+	isFeaturedImageFieldExtended = true
+
+	addFilter(
+		'editor.PostFeaturedImage',
+		'aioseo/extend-featured-image-field',
+		createHigherOrderComponent(OriginalComponent => {
+			return props => {
+				// Only the DataForm field passes `field`; older versions use the DOM path.
+				if (!props.field) {
+					return html`<${OriginalComponent} ...${props} />`
+				}
+
+				// Same icon button beside "Set featured image" as the legacy panel gets. The wrapper stays
+				// when an image is set so the field doesn't remount and lose focus.
+				return html`
+					<div style=${{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+						<div style=${{ flex: '1', minWidth: '0' }}>
+							<${OriginalComponent} ...${props} />
+						</div>
+						${!props.featuredImageId && html`
+							<${Button}
+								className=${'aioseo-ai-image-generator-btn-featured-image'}
+								variant=${'secondary'}
+								icon=${aiAssistantIcon}
+								iconSize=${'20'}
+								__next40pxDefaultSize=${true}
+								label=${strings.generateWithAI}
+								onClick=${event => clickHandler(event.currentTarget, { initiator: { slug: 'featured-image-btn' } })}
+							/>`}
+					</div>`
+			}
+		}, 'aioseoExtendFeaturedImageField')
+	)
+}
+
 export const extendFeaturedImageButton = () => {
 	const aiImageGeneratorStore = useAiImageGeneratorStore()
 
@@ -199,13 +242,15 @@ export const extendFeaturedImageButton = () => {
 		return
 	}
 
+	extendFeaturedImageField()
+
 	if ('edit-post/document' !== select('core/edit-post').getActiveGeneralSidebarName()) {
 		return
 	}
 
 	const featuredImageId = select('core/editor').getEditedPostAttribute('featured_media')
 	if (featuredImageId) {
-		document.querySelector('.aioseo-ai-image-generator-btn-featured-image')?.remove()
+		document.querySelector('.editor-post-featured-image__container .aioseo-ai-image-generator-btn-featured-image')?.remove()
 
 		return
 	}

@@ -77,7 +77,9 @@
 			<label>{{ strings.label }}</label>
 			<base-input
 				size="small"
-				v-model="$root.$data.label"
+				:modelValue="$root.$data.label"
+				@update:modelValue="value => $root.$data.label = value || undefined"
+				:placeholder="strings.defaultLabel"
 			/>
 		</div>
 	</div>
@@ -94,6 +96,8 @@ import BaseSelect from '@/vue/components/common/base/Select'
 import BaseToggle from '@/vue/components/common/base/Toggle'
 
 import { __ } from '@/vue/plugins/translations'
+
+import { decode } from 'he'
 
 const td = import.meta.env.VITE_TEXTDOMAIN
 
@@ -123,7 +127,8 @@ export default {
 				Friday         : __('Friday', td),
 				Saturday       : __('Saturday', td),
 				Sunday         : __('Sunday', td),
-				label          : __('Label', td)
+				label          : __('Label', td),
+				defaultLabel   : __('Our Opening Hours:', td)
 			}
 		}
 	},
@@ -150,7 +155,7 @@ export default {
 			this.$root.$data.locations.forEach(location => {
 				this.locationsList.push({
 					value : location.id,
-					label : location.title.rendered
+					label : decode(location.title.rendered)
 				})
 			})
 		}

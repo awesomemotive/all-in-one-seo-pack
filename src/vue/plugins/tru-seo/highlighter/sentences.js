@@ -48,9 +48,11 @@ export const isMarkableUnit = (unit) => false !== unit?.writable && false !== un
  * @param {Set}      claimed   Indexes of the sentences already marked; the picked ones are added.
  * @param {Object[]} [taken]   Ranges already marked in this content.
  * @param {Object[]} [skipped] Ranges of the content the analyzer drops ({@see textStream.js}).
+ * @param {Object[]} [breaks]  Where formatting splits the content, to find words as the spell
+ *                             checker reads them ({@see textStream.js:buildTextStream}).
  * @returns {Object[]} `{ index, range }` for each sentence marked here.
  */
-export const claimSentenceRanges = (content, sentences, claimed, taken = [], skipped = []) => {
+export const claimSentenceRanges = (content, sentences, claimed, taken = [], skipped = [], breaks = []) => {
 	const claims = []
 	if (!content) {
 		return claims
@@ -64,7 +66,7 @@ export const claimSentenceRanges = (content, sentences, claimed, taken = [], ski
 			return
 		}
 
-		const range = findSentenceRanges(content, sentence)
+		const range = findSentenceRanges(content, sentence, breaks)
 			.map(found => ({ start: found.start, end: found.end || 1 }))
 			.find(found => !isTaken(found) && !overlapsSkipped(found, skipped))
 
@@ -79,7 +81,7 @@ export const claimSentenceRanges = (content, sentences, claimed, taken = [], ski
 
 // Claims each flagged sentence in the first markable unit holding it, in reading order, and
 // tallies how many of those claims fell in units the editor's view doesn't show.
-const locateSentences = (highlightSentences, units) => {
+const locateSentences = (highlightSentences, units, { spelling = false } = {}) => {
 	const sentences = toHighlightTexts(highlightSentences)
 	const claimed   = new Set()
 	let hidden      = 0
@@ -90,7 +92,7 @@ const locateSentences = (highlightSentences, units) => {
 		}
 
 		if (isMarkableUnit(unit)) {
-			const claims = claimSentenceRanges(unit?.html, sentences, claimed, [], unit?.skipped)
+			const claims = claimSentenceRanges(unit?.html, sentences, claimed, [], unit?.skipped, spelling ? unit?.breaks : [])
 
 			if (unit.hiddenInView) {
 				hidden += claims.length
@@ -107,9 +109,10 @@ const locateSentences = (highlightSentences, units) => {
  *
  * @param {Array}    highlightSentences The sentences, as the assessment returns them.
  * @param {Object[]} units              The editor's content units, in reading order.
+ * @param {Object}   [options]          `spelling` finds words as the spell checker reads them.
  * @returns {number} The number of marks.
  */
-export const countLocatableSentences = (highlightSentences, units) => locateSentences(highlightSentences, units).located
+export const countLocatableSentences = (highlightSentences, units, options) => locateSentences(highlightSentences, units, options).located
 
 /**
  * Counts the marks of {@see countLocatableSentences} that land in a `hiddenInView` unit: analysed
@@ -117,6 +120,7 @@ export const countLocatableSentences = (highlightSentences, units) => locateSent
  *
  * @param {Array}    highlightSentences The sentences, as the assessment returns them.
  * @param {Object[]} units              The editor's content units, in reading order.
+ * @param {Object}   [options]          `spelling` finds words as the spell checker reads them.
  * @returns {number} The number of those marks.
  */
-export const countHiddenSentences = (highlightSentences, units) => locateSentences(highlightSentences, units).hidden
+export const countHiddenSentences = (highlightSentences, units, options) => locateSentences(highlightSentences, units, options).hidden

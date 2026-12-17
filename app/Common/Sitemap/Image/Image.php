@@ -71,6 +71,7 @@ class Image {
 	 *
 	 * @since   4.0.5
 	 * @version 4.9.4.2 Switch to recurring action with cache-based idle state.
+	 * @version 5.0.7   The idle state only holds for the post types it was set for.
 	 *
 	 * @return void
 	 */
@@ -83,7 +84,7 @@ class Image {
 		}
 
 		// If we're in idle mode (no posts to scan), unschedule and don't reschedule yet.
-		if ( aioseo()->core->cache->get( 'as_image_scan_idle' ) ) {
+		if ( $this->isIdle() ) {
 			aioseo()->actionScheduler->unschedule( $this->imageScanAction );
 
 			return;
@@ -103,6 +104,7 @@ class Image {
 	 * @since   4.0.5
 	 * @version 4.9.4.2 Use recurring action with runtime lock and idle state.
 	 * @version 5.0.6   Bail while an SEO plugin import is running.
+	 * @version 5.0.7   Join only the lowest-id aioseo_posts row per post; idle state holds post types.
 	 *
 	 * @return void
 	 */
@@ -131,12 +133,15 @@ class Image {
 		}
 
 		$postsPerScan = apply_filters( 'aioseo_image_sitemap_posts_per_scan', 10 );
-		$postTypes    = aioseo()->helpers->getPublicPostTypes( true );
+		$postTypes    = $this->getScanPostTypes();
+		$aioseoPosts  = aioseo()->core->db->prefix . 'aioseo_posts';
 
+		// updatePost() only ever writes the lowest-id row, so a duplicate row would never get a scan date and keep
+		// re-selecting its post. Judge each post by the row the scan writes to.
 		$query = aioseo()->core->db
 			->start( aioseo()->core->db->db->posts . ' as p', true )
 			->select( '`p`.`ID`, `p`.`post_type`, `p`.`post_content`, `p`.`post_excerpt`, `p`.`post_modified_gmt`' )
-			->leftJoin( 'aioseo_posts as ap', '`ap`.`post_id` = `p`.`ID`' )
+			->leftJoin( 'aioseo_posts as ap', "`ap`.`post_id` = `p`.`ID` AND `ap`.`id` = ( SELECT MIN(`ap2`.`id`) FROM `{$aioseoPosts}` AS `ap2` WHERE `ap2`.`post_id` = `p`.`ID` )" )
 			->whereRaw( '( `ap`.`id` IS NULL OR `p`.`post_modified_gmt` > `ap`.`image_scan_date` OR `ap`.`image_scan_date` IS NULL )' )
 			->whereIn( 'p.post_status', [ 'publish', 'inherit' ] )
 			->whereIn( 'p.post_type', $postTypes )
@@ -151,7 +156,7 @@ class Image {
 
 		if ( ! $posts ) {
 			// No more posts to scan - set idle cache. The schedule method on the next init will unschedule.
-			aioseo()->core->cache->update( 'as_image_scan_idle', true, HOUR_IN_SECONDS );
+			aioseo()->core->cache->update( 'as_image_scan_idle', $postTypes, HOUR_IN_SECONDS );
 			aioseo()->core->cache->delete( $lockKey );
 
 			return;
@@ -162,6 +167,39 @@ class Image {
 		}
 
 		aioseo()->core->cache->delete( $lockKey );
+	}
+
+	/**
+	 * Returns the post types the scan looks at.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @return array
+	 */
+	private function getScanPostTypes() {
+		$postTypes = aioseo()->helpers->getPublicPostTypes( true );
+
+		// Skip attachments when redirect is enabled, their URLs will never appear in a sitemap.
+		if ( 'disabled' !== aioseo()->dynamicOptions->searchAppearance->postTypes->attachment->redirectAttachmentUrls ) {
+			$postTypes = array_diff( $postTypes, [ 'attachment' ] );
+		}
+
+		$postTypes = array_values( $postTypes );
+		sort( $postTypes );
+
+		return $postTypes;
+	}
+
+	/**
+	 * Checks whether the last scan found nothing left to scan.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @return bool
+	 */
+	private function isIdle() {
+		// It holds the post types it was set for, so a setting that adds one (e.g. Redirect Attachment URLs) ends it.
+		return aioseo()->core->cache->get( 'as_image_scan_idle' ) === $this->getScanPostTypes();
 	}
 
 	/**

@@ -19,7 +19,7 @@ function decodeHtml (string) {
  * @param   {string} string The string to decode.
  * @returns {string}        The decoded string.
  */
-const decodeTerminatedEntities = (string) => {
+export const decodeTerminatedEntities = (string) => {
 	let decoded = string
 	do {
 		string  = decoded
@@ -217,7 +217,9 @@ export const sanitizeUrl = (url) => {
 }
 
 /**
- * Strips the markup from a title and wraps every match of the search term in a highlight span.
+ * Escapes a title as text and wraps every match of the search term in a highlight span.
+ *
+ * NOTE: Tags are shown, not stripped: an Administrator title like `x <y tail` would otherwise lose everything after `<`.
  *
  * @param   {string} title  The title.
  * @param   {string} search The search term.
@@ -228,8 +230,8 @@ export const highlightSearchTerm = (title, search) => {
 		return ''
 	}
 
-	// Strip tags before decoding, unlike stripMarkup(): titles saved by Authors hold `&lt;`, which must stay text.
-	const text = decode(DOMPurify.sanitize(title, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] }))
+	// Decode once, like WordPress shows titles: Authors' titles hold `&lt;`, and a literal `&amp;lt;` must stay `&lt;`.
+	const text = decode(title)
 	const term = isString(search) ? search : ''
 	if (!term) {
 		return escape(text)

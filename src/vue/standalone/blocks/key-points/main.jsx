@@ -1,7 +1,7 @@
 import { registerBlock } from '../utils'
 
 import metadata from './block.json'
-import edit from './edit'
+import edit, { template } from './edit'
 import save, { deprecatedSave } from './save'
 import icon from './icon'
 import { __ } from '@/vue/plugins/translations'
@@ -37,6 +37,7 @@ export const settings = {
 		]
 	},
 	supports,
+	template,
 	deprecated : [
 		{
 			attributes,

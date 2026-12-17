@@ -47,7 +47,7 @@
 			size="medium"
 			:options="aiContent.imageModelOptions"
 			:searchable="false"
-			:modelValue="aiContent.imageModelOptions.find(o => o.value === optionsStore.options.aiContent.imageModel)"
+			:modelValue="aiContent.getImageModelOption(optionsStore.options.aiContent.imageModel)"
 			@update:modelValue="value => optionsStore.options.aiContent.imageModel = value.value"
 		/>
 

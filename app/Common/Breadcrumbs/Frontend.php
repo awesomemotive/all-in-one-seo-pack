@@ -112,7 +112,7 @@ class Frontend {
 			if ( is_search() ) {
 				$type = 'search';
 				// The search query ends up in the crumb that breadcrumbToDisplay() runs do_shortcode() on.
-				$reference = esc_html( aioseo()->helpers->removeShortcodeBrackets( sanitize_text_field( get_search_query() ) ) );
+				$reference = aioseo()->helpers->removeShortcodeBrackets( sanitize_text_field( get_search_query() ) );
 			}
 
 			if ( is_404() ) {

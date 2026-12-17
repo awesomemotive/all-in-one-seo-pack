@@ -68,7 +68,7 @@ const markText = (mark) => ('string' === typeof mark?.sentence && mark.sentence 
 // Reached only when the constant offset does not hold. A guessed occurrence would highlight one
 // phrase and fix another, so it is taken only when it is the only one or the whole unit agrees on
 // one shift; anything else is dropped and counted.
-const alignByOccurrence = ({ rendered, projected, marks, skipped }) => {
+const alignByOccurrence = ({ rendered, projected, marks, skipped, breaks }) => {
 	const aligned  = []
 	const dropped  = []
 	const deferred = []
@@ -91,7 +91,7 @@ const alignByOccurrence = ({ rendered, projected, marks, skipped }) => {
 		// inside 'concatenate'; an arbitrary slice keeps the substring search.
 		// Never a copy the analyzer drops: one inside `<code>` would claim the mark, or make it ambiguous.
 		const occurrences = (sentence
-			? findSentenceRanges(rendered, sentence).map(found => found.start)
+			? findSentenceRanges(rendered, sentence, 'spellingChecker' === mark.analyzer ? breaks : []).map(found => found.start)
 			: findOccurrences(rendered, needle)
 		).filter(start => !overlapsSkipped({ start, end: start + needle.length }, skipped))
 
@@ -129,6 +129,25 @@ const alignByOccurrence = ({ rendered, projected, marks, skipped }) => {
 }
 
 /**
+ * Blanks a rendered stream outside the one run a unit's text occupies, so chrome text around it
+ * (a builder's labels, a shared node's other params) cannot defeat the constant offset.
+ * NOTE: left whole when the run is missing or repeated, for the occurrence search to decide.
+ *
+ * @param {string} rendered  The paint node's text stream, nbsp-folded.
+ * @param {string} projected The unit's text projection.
+ * @returns {string} The stream, the same length as `rendered`.
+ */
+export const isolateRun = (rendered, projected) => {
+	const index = projected ? rendered.indexOf(projected) : -1
+
+	if (0 > index || -1 !== rendered.indexOf(projected, index + 1)) {
+		return rendered
+	}
+
+	return ' '.repeat(index) + projected + ' '.repeat(rendered.length - index - projected.length)
+}
+
+/**
  * Maps a unit's marks from the projection they were measured in onto the rendered node's own
  * text stream.
  *
@@ -137,16 +156,17 @@ const alignByOccurrence = ({ rendered, projected, marks, skipped }) => {
  * @param {string} options.projected The unit's text projection, in the space `mark.range` indexes.
  * @param {Array}  options.marks     Store marks belonging to this unit.
  * @param {Array}  [options.skipped] Ranges of `rendered` the analyzer drops ({@see textStream.js}).
+ * @param {Array}  [options.breaks]  Where formatting splits `rendered` ({@see textStream.js:buildTextStream}).
  * @returns {{aligned: Array, dropped: Array, offset: ?number}} Placeable marks, refused marks with a reason, and the constant offset when one held.
  */
-export const alignProjectedMarks = ({ rendered, projected, marks, skipped = [] }) => {
+export const alignProjectedMarks = ({ rendered, projected, marks, skipped = [], breaks = [] }) => {
 	if (!Array.isArray(marks) || !marks.length) {
 		return { aligned: [], dropped: [], offset: null }
 	}
 
 	const offset = resolveConstantOffset(rendered, projected)
 	if (null === offset) {
-		return alignByOccurrence({ rendered, projected, marks, skipped })
+		return alignByOccurrence({ rendered, projected, marks, skipped, breaks })
 	}
 
 	const aligned = []
@@ -171,7 +191,7 @@ export const alignProjectedMarks = ({ rendered, projected, marks, skipped = [] }
 		if (null !== expected && projected.slice(start, end) !== expected) {
 			// Recoverable when the sentence simply moved: hand it to the occurrence search,
 			// which places it only if it is unambiguous and drops it otherwise.
-			const relocated = alignByOccurrence({ rendered, projected, marks: [ mark ], skipped })
+			const relocated = alignByOccurrence({ rendered, projected, marks: [ mark ], skipped, breaks })
 
 			aligned.push(...relocated.aligned)
 			// Kept apart because they want different fixes, the same distinction `decorate`

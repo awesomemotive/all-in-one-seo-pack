@@ -28,26 +28,23 @@ class Meta {
 	/**
 	 * Migrates the plugin meta data.
 	 *
-	 * @since 4.0.0
+	 * @since   4.0.0
+	 * @version 5.0.7 Schedule through the Action Scheduler helper.
 	 *
 	 * @return void
 	 */
 	public function migrateMeta() {
-		try {
-			if ( as_next_scheduled_action( 'aioseo_migrate_post_meta' ) ) {
-				return;
-			}
-
-			as_schedule_single_action( time() + 30, 'aioseo_migrate_post_meta', [], 'aioseo' );
-		} catch ( \Exception $e ) {
-			// Do nothing.
-		}
+		// Scheduling through the helper keeps the "is it already queued" check and the schedule
+		// itself behind one lock. Doing it in two steps lets two requests both queue the action,
+		// and two queued actions can then be claimed by two runners at once.
+		aioseo()->actionScheduler->scheduleSingle( 'aioseo_migrate_post_meta', 30 );
 	}
 
 	/**
 	 * Migrates the post meta data from V3.
 	 *
-	 * @since 4.0.0
+	 * @since   4.0.0
+	 * @version 5.0.7 Hold a lock so concurrent runners cannot migrate the same batch.
 	 *
 	 * @return void
 	 */
@@ -55,6 +52,14 @@ class Meta {
 		if ( aioseo()->core->cache->get( 'v3_migration_in_progress_settings' ) ) {
 			aioseo()->actionScheduler->scheduleSingle( 'aioseo_migrate_post_meta', 30, [], true );
 
+			return;
+		}
+
+		// Only one runner may migrate a batch at a time. Concurrent runners select the same posts
+		// and each insert a row for them, and post_id has no unique index to reject the second.
+		// The runner holding the lock schedules the next batch itself, so losing it is not a
+		// dead end and rescheduling here would only inflate the queue.
+		if ( ! aioseo()->core->db->acquireLock( 'aioseo_migrate_post_meta_lock', 0 ) ) {
 			return;
 		}
 
@@ -92,11 +97,7 @@ class Meta {
 		}
 
 		if ( count( $postsToMigrate ) === $postsPerAction ) {
-			try {
-				as_schedule_single_action( time() + 30, 'aioseo_migrate_post_meta', [], 'aioseo' );
-			} catch ( \Exception $e ) {
-				// Do nothing.
-			}
+			aioseo()->actionScheduler->scheduleSingle( 'aioseo_migrate_post_meta', 30, [], true );
 		} else {
 			aioseo()->core->cache->delete( 'v3_migration_in_progress_posts' );
 		}

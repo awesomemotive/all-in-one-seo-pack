@@ -26,8 +26,39 @@ const getFirstImageInContent = () => {
 	return image
 }
 
+const getCustomFieldImage = async (currentPost, prefix) => {
+	const optionsStore = useOptionsStore()
+	// The X image reads the Facebook settings when it uses the Open Graph data, like the page output does.
+	const network    = 'og_' === prefix ? 'facebook' : 'twitter'
+	const objectType = 'term' === currentPost.context ? 'Terms' : 'Posts'
+	const fieldNames = currentPost[`${prefix}image_custom_fields`] || optionsStore.options.social[network].general[`customFieldImage${objectType}`]
+	if (!fieldNames) {
+		return ''
+	}
+
+	// The first field with a value wins, even if that value is an ID that doesn't resolve.
+	for (const fieldName of fieldNames.split(',')) {
+		const value = customFieldValue(fieldName)
+		if (!value) {
+			continue
+		}
+
+		if (!/^\s*\d+\s*$/.test(value)) {
+			return value
+		}
+
+		const postEditorStore = usePostEditorStore()
+		return postEditorStore.getMediaData({ mediaId: value.trim() })
+			.then(media => media?.source_url || '')
+			.catch(() => '')
+	}
+
+	return ''
+}
+
 const getFirstAvailableImage = async (currentPost, type, prefix) => {
-	let image = customFieldValue(currentPost[`${prefix}image_custom_fields`])
+	const optionsStore = useOptionsStore()
+	let image = await getCustomFieldImage(currentPost, prefix)
 
 	if (!image) {
 		await getPostEditedFeaturedImage().then(url => {
@@ -48,7 +79,6 @@ const getFirstAvailableImage = async (currentPost, type, prefix) => {
 	}
 
 	if (!image) {
-		const optionsStore = useOptionsStore()
 		image = optionsStore.options.social[type].homePage.image
 	}
 
@@ -150,6 +180,11 @@ export const useImage = () => {
 			imageSource = optionsStore.options.social[tab].general.defaultImageSourcePosts
 		}
 
+		// The page output skips the first available image for page builder posts, so the preview does too.
+		if ('auto' === imageSource && useRootStore().aioseo.integration) {
+			imageSource = 'default'
+		}
+
 		imageUrl.value = ''
 
 		switch (imageSource) {
@@ -194,7 +229,9 @@ export const useImage = () => {
 				break
 
 			case 'custom':
-				imageUrl.value = customFieldValue(currentPost[`${prefix}image_custom_fields`])
+				loading.value  = true
+				imageUrl.value = await getCustomFieldImage(currentPost, prefix)
+				loading.value  = false
 				break
 
 			case 'custom_image':

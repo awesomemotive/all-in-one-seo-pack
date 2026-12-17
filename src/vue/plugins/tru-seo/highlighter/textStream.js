@@ -1,5 +1,7 @@
 import { blockElements } from '@/app/tru-seo/languageProcessing/helpers/html/html'
 import { IGNORED_CLASSES, IGNORED_TAGS } from '@/app/tru-seo/languageProcessing/helpers/html/ignoredElements'
+import { inlineFormattingElements } from '@/app/tru-seo/languageProcessing/helpers/sanitize/stripHTMLTags'
+import { isJoiningTag, isWordJoin } from '@/app/tru-seo/languageProcessing/helpers/sanitize/inlineJoins'
 import { HIGHLIGHT_CLASS_PREFIX } from '@/vue/plugins/tru-seo/highlighter/wpDataStore'
 
 // The analyzer's own block list ({@see languageProcessing/helpers/html/html.js:getBlocks}), never a
@@ -19,6 +21,9 @@ const ZERO_WIDTH = /[\u200B\uFEFF]/g
 export const ANALYZER_SKIPPED_SELECTOR = [ ...IGNORED_TAGS, ...IGNORED_CLASSES.map(className => `.${className}`) ].join(',')
 
 const isAnalyzerSkipped = (element) => !!element?.closest?.(ANALYZER_SKIPPED_SELECTOR)
+
+// Elements the spell checker reads a word through ({@see stripInlineFormattingTags}).
+const INLINE_FORMATTING_TAGS = new Set(inlineFormattingElements)
 
 // Merged into the previous range when the two touch, so a skipped element split across text nodes
 // stays one range.
@@ -95,19 +100,53 @@ const startsBlock = (node) => BLOCK_TAGS.has(node.tagName)
  * by a segment, so offsets matched in `text` resolve to a DOM Range
  * without drift.
  *
+ * `breaks` records each offset where an element sat between two characters, and whether the spell
+ * checker reads a word through it (`join`), as it does `<strong>R</strong>ecieve`, or splits there,
+ * as at `Recieve<sup>a</sup>` ({@see findSentenceRanges}).
+ *
  * NOTE: a range edge on a block boundary comes back collapsed, which callers read differently;
  * no analyzer sentence can carry one, since `getSentences` splits blocks on it.
  *
  * @param {Node} root The element to extract text from.
- * @returns {{ text: string, segments: Array<{node: Node, start: number, end: number, element?: boolean, boundary?: boolean}>, skipped: Array<{start: number, end: number}> }} The text stream, its segment map, and the ranges the analyzer drops.
+ * @returns {{ text: string, segments: Array<{node: Node, start: number, end: number, element?: boolean, boundary?: boolean}>, skipped: Array<{start: number, end: number}>, breaks: Array<{offset: number, join: boolean}> }} The text stream, its segment map, the ranges the analyzer drops, and where elements split it.
  */
 export const buildTextStream = (root) => {
 	const segments = []
 	const skipped  = []
-	let text       = ''
+	const breaks   = []
+	let text       = '',
+		crossing   = null,
+		lastLeaf   = null
 
 	if (!root || !root.ownerDocument) {
-		return { text, segments, skipped }
+		return { text, segments, skipped, breaks }
+	}
+
+	// The rule the stored-value replace reads tags by ({@see storedValueReplace.js:projectStoredValue}):
+	// a split anywhere between two characters wins over a join.
+	const cross = (element) => {
+		if ('break' === crossing || isOwnDecoration(element)) {
+			return
+		}
+
+		const name = element.tagName.toLowerCase()
+		const join = !element.matches(ANALYZER_SKIPPED_SELECTOR) && INLINE_FORMATTING_TAGS.has(name) && isJoiningTag(name, text.slice(-1))
+
+		crossing = join ? 'join' : 'break'
+	}
+
+	const reach = (leaf, first) => {
+		// The elements closed since the last text, which the walker never visits.
+		for (let element = lastLeaf?.parentElement; element && element !== root && !element.contains(leaf); element = element.parentElement) {
+			cross(element)
+		}
+
+		if (crossing && text.length) {
+			breaks.push({ offset: text.length, join: 'join' === crossing && isWordJoin(text.slice(-1), first) })
+		}
+
+		crossing = null
+		lastLeaf = leaf
 	}
 
 	const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
@@ -119,7 +158,12 @@ export const buildTextStream = (root) => {
 			// inside the node.
 			const data      = node.textContent
 			const isSkipped = isAnalyzerSkipped(node.parentElement)
+			const first     = data.replace(ZERO_WIDTH, '').charAt(0)
 			let runStart    = 0
+
+			if (first) {
+				reach(node, first)
+			}
 
 			for (const { index } of [ ...data.matchAll(ZERO_WIDTH), { index: data.length } ]) {
 				if (index > runStart) {
@@ -140,6 +184,7 @@ export const buildTextStream = (root) => {
 		if (isEmojiImage(node)) {
 			const alt = node.getAttribute('alt') || ''
 			if (alt.length) {
+				reach(node, alt.charAt(0))
 				segments.push({ node, start: text.length, end: text.length + alt.length, element: true })
 				if (isAnalyzerSkipped(node)) {
 					addRange(skipped, text.length, text.length + alt.length)
@@ -150,6 +195,8 @@ export const buildTextStream = (root) => {
 
 			continue
 		}
+
+		cross(node)
 
 		// Deduped against a newline only: a trailing space is not a sentence break to `getSentences`.
 		if (!startsBlock(node) || !text.length || text.endsWith(BLOCK_SEPARATOR)) {
@@ -168,7 +215,7 @@ export const buildTextStream = (root) => {
 		text += BLOCK_SEPARATOR
 	}
 
-	return { text, segments, skipped }
+	return { text, segments, skipped, breaks }
 }
 
 // The two attributes the link researches read: `getLinkType` classifies by `href` and
@@ -261,15 +308,38 @@ const openTag = (node, omitClass) => {
  *                                         place of that whole element, or null to walk it. A
  *                                         substituted element is emitted as its OWN block, so the
  *                                         caller's text cannot fuse with the text around it.
- * @returns {{markup: string, text: string, skipped?: Array<{start: number, end: number}>}} The markup projection, the text it carries, and the ranges of that text the analyzer drops (absent for a node with no document).
+ * @returns {{markup: string, text: string, skipped?: Array<{start: number, end: number}>, breaks: Array<{offset: number, join: boolean}>}} The markup projection, the text it carries, the ranges of that text the analyzer drops (absent for a node with no document), and where the emitted tags split that text ({@see buildTextStream}).
  */
 export const buildMarkupProjection = (root, normalizeText = (text) => text, { substitute = null, omitClass = null } = {}) => {
 	const skipped = []
+	const breaks  = []
 	let markup    = '',
-		text      = ''
+		text      = '',
+		crossing  = null
 
 	if (!root || !root.ownerDocument) {
-		return { markup, text }
+		return { markup, text, breaks }
+	}
+
+	// `buildTextStream`'s rule, applied to the tags this markup emits, since the markup is what the
+	// analyzer reads.
+	const cross = (node) => {
+		if ('break' === crossing) {
+			return
+		}
+
+		const name = node.tagName.toLowerCase()
+		const join = !node.matches(ANALYZER_SKIPPED_SELECTOR) && INLINE_FORMATTING_TAGS.has(name) && isJoiningTag(name, text.slice(-1))
+
+		crossing = join ? 'join' : 'break'
+	}
+
+	const reach = (first) => {
+		if (crossing && text.length) {
+			breaks.push({ offset: text.length, join: 'join' === crossing && isWordJoin(text.slice(-1), first) })
+		}
+
+		crossing = null
 	}
 
 	const append = (chunk) => {
@@ -279,6 +349,10 @@ export const buildMarkupProjection = (root, normalizeText = (text) => text, { su
 
 	// Only the markup is escaped; `text` stays the coordinate space marks are measured in.
 	const appendText = (chunk, isSkipped) => {
+		if (chunk) {
+			reach(chunk.charAt(0))
+		}
+
 		if (isSkipped) {
 			addRange(skipped, text.length, text.length + chunk.length)
 		}
@@ -331,6 +405,11 @@ export const buildMarkupProjection = (root, normalizeText = (text) => text, { su
 			}
 
 			separate()
+			crossing = 'break'
+			if (replacement.text) {
+				reach(String(replacement.text).charAt(0))
+			}
+
 			if (isSkipped) {
 				addRange(skipped, text.length, text.length + String(replacement.text || '').length)
 			}
@@ -338,6 +417,7 @@ export const buildMarkupProjection = (root, normalizeText = (text) => text, { su
 			markup += replacement.markup
 			text   += replacement.text
 			append(BLOCK_SEPARATOR)
+			crossing = 'break'
 
 			return
 		}
@@ -349,6 +429,10 @@ export const buildMarkupProjection = (root, normalizeText = (text) => text, { su
 		}
 
 		const media = MEDIA_TAGS.has(node.tagName)
+		if (!media && !isRoot) {
+			cross(node)
+		}
+
 		if (!media) {
 			markup += openTag(node, omitClass)
 		}
@@ -363,12 +447,15 @@ export const buildMarkupProjection = (root, normalizeText = (text) => text, { su
 
 		if (!media) {
 			markup += `</${node.tagName.toLowerCase()}>`
+			if (!isRoot) {
+				cross(node)
+			}
 		}
 	}
 
 	visit(root, true, false)
 
-	return { markup, text, skipped }
+	return { markup, text, skipped, breaks }
 }
 
 /**

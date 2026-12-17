@@ -133,7 +133,8 @@ class SiteHealth {
 	/**
 	 * Checks whether the site title and tagline are set.
 	 *
-	 * @since 4.0.0
+	 * @since   4.0.0
+	 * @version 5.0.7 Report a default tagline separately from a blank one.
 	 *
 	 * @return array The test result.
 	 */
@@ -141,7 +142,24 @@ class SiteHealth {
 		$siteTitle   = get_bloginfo( 'name' );
 		$siteTagline = get_bloginfo( 'description' );
 
-		if ( ! $siteTitle || ! $siteTagline ) {
+		if ( $siteTitle && ! empty( $siteTagline ) && aioseo()->helpers->isDefaultTagline( $siteTagline ) ) {
+			return $this->result(
+				'aioseo_site_info',
+				'recommended',
+				__( 'Your Tagline is the WordPress default', 'all-in-one-seo-pack' ),
+				sprintf(
+					// Translators: 1 - The plugin short name ("AIOSEO").
+					__(
+						'Your Tagline is still the WordPress default. We recommend a short description of your site instead, as %1$s uses it for various features, including our schema markup',
+						'all-in-one-seo-pack'
+					),
+					AIOSEO_PLUGIN_SHORT_NAME
+				),
+				$this->actionLink( admin_url( 'options-general.php' ), __( 'Go to Settings > General', 'all-in-one-seo-pack' ) )
+			);
+		}
+
+		if ( ! $siteTitle || empty( $siteTagline ) ) {
 			return $this->result(
 				'aioseo_site_info',
 				'recommended',

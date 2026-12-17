@@ -317,14 +317,15 @@ export default class BatchScanManager {
 				word     : kw.word,
 				synonyms : kw?.synonyms || ''
 			})) || null,
-			description : postData.description || '',
-			title       : postData.aioseoTitle || postData.wpTitle || '',
+			description        : postData.description || '',
+			title              : postData.aioseoTitle || postData.wpTitle || '',
 			// Raw visible post title — the H1 assessment counts it as the page's H1.
-			postTitle   : postData.postTitle || '',
+			postTitle          : postData.postTitle || '',
 			titleWidth,
-			slug        : postData.slug || '',
-			locale      : postData.locale,
-			permalink   : postData.permalink || ''
+			slug               : postData.slug || '',
+			locale             : postData.locale,
+			permalink          : postData.permalink || '',
+			shortcodesRendered : !!postData.shortcodesRendered
 		}
 
 		// Call worker directly

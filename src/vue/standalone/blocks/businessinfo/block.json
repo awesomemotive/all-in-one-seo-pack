@@ -15,28 +15,22 @@
 			"default" : true
 		},
 		"addressLabel" : {
-			"type"    : "string",
-			"default" : null
+			"type"    : "string"
 		},
 		"vatIdLabel" : {
-			"type"    : "string",
-			"default" : null
+			"type"    : "string"
 		},
 		"taxIdLabel" : {
-			"type"    : "string",
-			"default" : null
+			"type"    : "string"
 		},
 		"phoneLabel" : {
-			"type"    : "string",
-			"default" : null
+			"type"    : "string"
 		},
 		"faxLabel" : {
-			"type"    : "string",
-			"default" : null
+			"type"    : "string"
 		},
 		"emailLabel" : {
-			"type"    : "string",
-			"default" : null
+			"type"    : "string"
 		},
 		"showIcons" : {
 			"type"    : "boolean",

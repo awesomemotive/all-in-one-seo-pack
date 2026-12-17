@@ -29,10 +29,8 @@ class PostMeta {
 				return;
 			}
 
-			if ( ! aioseo()->core->cache->get( 'import_post_meta_yoast_seo' ) ) {
-				// A scan can still save a row in this second, so a row updated in it must count as not imported yet.
-				aioseo()->core->cache->update( 'import_post_meta_yoast_seo', time() + 1, WEEK_IN_SECONDS );
-			}
+			// A scan can still save a row in this second, so a row updated in it must count as not imported yet.
+			aioseo()->core->cache->update( 'import_post_meta_yoast_seo', time() + 1, WEEK_IN_SECONDS );
 
 			as_schedule_single_action( time(), aioseo()->importExport->yoastSeo->postActionName, [], 'aioseo' );
 		} catch ( \Exception $e ) {

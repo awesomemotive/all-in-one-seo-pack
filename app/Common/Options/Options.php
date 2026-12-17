@@ -238,7 +238,7 @@ class Options {
 			'facebook' => [
 				'general'  => [
 					'enable'                  => [ 'type' => 'boolean', 'default' => true ],
-					'defaultImageSourcePosts' => [ 'type' => 'string', 'default' => 'default' ],
+					'defaultImageSourcePosts' => [ 'type' => 'string', 'default' => 'auto' ],
 					'customFieldImagePosts'   => [ 'type' => 'string' ],
 					'defaultImagePosts'       => [ 'type' => 'string', 'default' => '' ],
 					'defaultImagePostsWidth'  => [ 'type' => 'number', 'default' => '' ],
@@ -270,7 +270,7 @@ class Options {
 					'enable'                  => [ 'type' => 'boolean', 'default' => true ],
 					'useOgData'               => [ 'type' => 'boolean', 'default' => true ],
 					'defaultCardType'         => [ 'type' => 'string', 'default' => 'summary_large_image' ],
-					'defaultImageSourcePosts' => [ 'type' => 'string', 'default' => 'default' ],
+					'defaultImageSourcePosts' => [ 'type' => 'string', 'default' => 'auto' ],
 					'customFieldImagePosts'   => [ 'type' => 'string' ],
 					'defaultImagePosts'       => [ 'type' => 'string', 'default' => '' ],
 					'showAuthor'              => [ 'type' => 'boolean', 'default' => true ],

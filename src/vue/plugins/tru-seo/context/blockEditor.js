@@ -5,6 +5,7 @@ import {
 import { maybeUpdatePost } from '@/vue/plugins/tru-seo/components/helpers'
 import { createThrottle } from '@/vue/utils/debounce'
 import { generateCacheKey } from '@/app/tru-seo/helpers/hash'
+import { getEmbedKind } from '@/vue/plugins/tru-seo/components/postContent'
 
 /**
  * Minimum interval between analysis triggers in milliseconds.
@@ -24,6 +25,31 @@ const MIN_UPDATE_INTERVAL = 300
 let lastContentHash = null
 
 /**
+ * Returns the kind of every embed block, in document order.
+ *
+ * NOTE: an oEmbed preview resolving changes no post content, so without this the analysis
+ * would keep the result it computed before the preview arrived.
+ *
+ * @returns {string} The signature, e.g. `video,other` for a video embed followed by a non-video one.
+ */
+const getEmbedSignature = () => {
+	const kinds = []
+	const walk = (blocks) => {
+		for (const block of blocks || []) {
+			if ('core/embed' === block.name) {
+				kinds.push(getEmbedKind(block))
+			}
+
+			walk(block.innerBlocks)
+		}
+	}
+
+	walk(window.wp.data.select('core/block-editor')?.getBlocks?.())
+
+	return kinds.join(',')
+}
+
+/**
  * Generates a hash from the current editor content.
  * Used to detect if the content has actually changed.
  *
@@ -41,7 +67,7 @@ const getContentHash = () => {
 			? editor.getEditedPostSlug()
 			: editor.getEditedPostAttribute('slug') || ''
 
-		return generateCacheKey(content, title, excerpt, slug)
+		return generateCacheKey(content, title, excerpt, slug, getEmbedSignature())
 	} catch (e) {
 		return Date.now().toString()
 	}

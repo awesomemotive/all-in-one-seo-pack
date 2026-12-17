@@ -17,6 +17,7 @@ import { HIGHLIGHT_CLASS_PREFIX } from '@/vue/plugins/tru-seo/highlighter/wpData
 
 import {
 	getEditorIframe,
+	getPostContentBlocks,
 	isIframedEditor
 } from '@/vue/utils/editor'
 
@@ -47,7 +48,7 @@ import {
 	getNativeBlockText,
 	highlightBlockEditor as highlightBlock
 } from '@/vue/plugins/tru-seo/highlighter/blockEditor'
-import { getNativeBlockSkipped } from '@/vue/plugins/tru-seo/highlighter/blockText'
+import { getNativeBlockBreaks, getNativeBlockSkipped } from '@/vue/plugins/tru-seo/highlighter/blockText'
 
 const SUSPENSION_SLOT_RELEASED = 'aioseo-truseo-suspension-slot-released'
 
@@ -1228,7 +1229,7 @@ export const useTruSeoHighlighter = () => {
 
 	const highlightBlockEditor = () => {
 		highlightBlock({
-			blocks               : selectBlockEditor()?.getBlocks() || [],
+			blocks               : getPostContentBlocks(),
 			store                : truSeoHighlighterStore,
 			sourcePrefix         : truSeoHighlighterStore.source,
 			registeredAnnotators : registeredTinyMceAnnotators,
@@ -1766,6 +1767,9 @@ export const useTruSeoHighlighter = () => {
 		if (content) {
 			// What the analyzer drops in this content, so no mark claims a copy of a word in `<code>`.
 			const skipped = unit ? unit.skipped : (node ? streamCache.get(node)?.skipped : getNativeBlockSkipped(block))
+			// Spelling words only: the spell checker reads them through inline formatting, the other
+			// analyzers' phrases are matched as plain text.
+			const breaks  = unit ? unit.breaks : (node ? streamCache.get(node)?.breaks : getNativeBlockBreaks(block))
 
 			// A unit is identified by its own id, never by its parent node: a builder unit's node can
 			// be null (element not rendered yet), and two units of the same element resolve to the
@@ -1793,7 +1797,7 @@ export const useTruSeoHighlighter = () => {
 
 				// Through the shared rule, so "N found" counts exactly the marks built here
 				// ({@see highlighter/sentences.js:countLocatableSentences}).
-				for (const { index, range } of claimSentenceRanges(content, sentences, claimed, taken, skipped)) {
+				for (const { index, range } of claimSentenceRanges(content, sentences, claimed, taken, skipped, 'spellingChecker' === analyzer ? breaks : [])) {
 					truSeoHighlighterStore.highlightMarks.push({
 						id            : random(1, 999999999),
 						range         : range,

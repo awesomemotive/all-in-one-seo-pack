@@ -531,7 +531,12 @@ class Settings {
 				foreach ( $postData['posts'] as $post ) {
 					unset( $post['id'] );
 					// Clean up the array removing fields the user should not manage.
-					$post    = array_diff_key( $post, $notAllowedFields );
+					$post = array_diff_key( $post, $notAllowedFields );
+
+					if ( array_key_exists( 'priority', $post ) ) {
+						$post['priority'] = Models\Post::sanitizePriority( $post['priority'] );
+					}
+
 					$thePost = Models\Post::getPost( $post['post_id'] );
 
 					// Remove primary term if the term is not attached to the post anymore.

@@ -12,7 +12,8 @@ export default [
 		redirect : '/keyword-reports'
 	},
 	{
-		path      : '/keyword-reports/:uuid?',
+		// Same pattern as the REST routes, so a crafted hash can't reach Report.vue.
+		path      : '/keyword-reports/:uuid([a-zA-Z0-9-]+)?',
 		name      : 'keyword-reports',
 		component : loadView('Main'),
 		meta      : {

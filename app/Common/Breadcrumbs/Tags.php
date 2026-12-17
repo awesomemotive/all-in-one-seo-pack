@@ -138,15 +138,18 @@ class Tags {
 	 *
 	 * @since   4.1.1
 	 * @version 5.0.3 Return an empty value when the crumb isn't of the tag's kind.
+	 * @version 5.0.7 Return an empty value for crumb keys that are missing or not text.
 	 *
 	 * @param  string $tag  The tag to look for.
 	 * @param  int    $item The crumb array.
 	 * @return string       The value of the tag.
 	 */
 	public function getTagValue( $tag, $item ) {
-		$product = false;
+		// Crumbs added through the aioseo_breadcrumbs_trail filter may leave out any key.
+		$reference = $item['reference'] ?? null;
+		$product   = false;
 		if ( 0 === stripos( $tag['id'], 'breadcrumb_wc_product_' ) ) {
-			$product = wc_get_product( $item['reference'] );
+			$product = $reference ? wc_get_product( $reference ) : false;
 			if ( ! $product ) {
 				return;
 			}
@@ -154,7 +157,7 @@ class Tags {
 
 		switch ( $tag['id'] ) {
 			case 'breadcrumb_link':
-				return $item['link'];
+				return is_scalar( $item['link'] ?? null ) ? $item['link'] : '';
 			case 'breadcrumb_separator':
 				return aioseo()->breadcrumbs->frontend->getSeparator();
 			case 'breadcrumb_wc_product_price':
@@ -165,17 +168,17 @@ class Tags {
 				return $product ? aioseo()->helpers->getWooCommerceBrand( $product->get_id() ) : '';
 			// A template can use any tag on any crumb, so each one only applies to crumbs of its own kind.
 			case 'breadcrumb_author_first_name':
-				return is_a( $item['reference'], 'WP_User' ) ? $item['reference']->first_name : '';
+				return is_a( $reference, 'WP_User' ) ? $reference->first_name : '';
 			case 'breadcrumb_author_last_name':
-				return is_a( $item['reference'], 'WP_User' ) ? $item['reference']->last_name : '';
+				return is_a( $reference, 'WP_User' ) ? $reference->last_name : '';
 			case 'breadcrumb_archive_post_type_name':
-				return is_a( $item['reference'], 'WP_Post_Type' ) ? $item['reference']->label : '';
+				return is_a( $reference, 'WP_Post_Type' ) ? $reference->label : '';
 			case 'breadcrumb_search_string':
-				return is_scalar( $item['reference'] ) ? (string) $item['reference'] : '';
+				return is_scalar( $reference ) ? (string) $reference : '';
 			case 'breadcrumb_format_page_number':
-				return is_array( $item['reference'] ) && isset( $item['reference']['paged'] ) ? $item['reference']['paged'] : '';
+				return is_array( $reference ) && isset( $reference['paged'] ) ? $reference['paged'] : '';
 			default:
-				return $item['label'];
+				return is_scalar( $item['label'] ?? null ) ? $item['label'] : '';
 		}
 	}
 

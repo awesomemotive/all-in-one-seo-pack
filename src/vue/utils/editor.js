@@ -59,3 +59,26 @@ export const getEditorWindow = () => {
 
 	return window
 }
+
+/**
+ * Returns the post's own top-level blocks, also when the block editor shows the template.
+ * NOTE: With "Show template" on, getBlocks() returns the template blocks, and the post blocks are
+ * controlled inner blocks of its core/post-content block, which getBlocks() leaves empty.
+ *
+ * @returns {Array} The post's top-level blocks.
+ */
+export const getPostContentBlocks = () => {
+	const blockEditor = window.wp?.data?.select('core/block-editor')
+	if (!blockEditor) {
+		return []
+	}
+
+	if ('template-locked' !== window.wp.data.select('core/editor')?.getRenderingMode?.()) {
+		return blockEditor.getBlocks() || []
+	}
+
+	const postContentClientId = blockEditor.getClientIdsWithDescendants()
+		.find(clientId => 'core/post-content' === blockEditor.getBlockName(clientId))
+
+	return postContentClientId ? blockEditor.getBlocks(postContentClientId) || [] : blockEditor.getBlocks() || []
+}

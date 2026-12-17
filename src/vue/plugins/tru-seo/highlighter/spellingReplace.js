@@ -1,14 +1,19 @@
-import { matchCase, wordBoundaryPattern } from '@/vue/utils/regex'
+import { matchCase, shareReplacement, wordBoundaryPattern } from '@/vue/utils/regex'
 import { getRichTextIdentifier } from './blockEditor'
 import { isAnalyzerSkippedBlock } from './blockText'
 import { requestPostUpdate } from '@/vue/plugins/tru-seo/spellingSuggestions'
 import { normalizeWhitespaces } from '@/vue/utils/postData/helpers'
+import { getPostContentBlocks } from '@/vue/utils/editor'
 import { resolveAdapter } from '@/vue/plugins/tru-seo/editors'
 import { buildStructuredMarkup, parseStructuredReplacement } from './structuredMarkup'
+import { replaceInStoredValue } from './storedValueReplace'
 import { IGNORED_TAGS } from '@/app/tru-seo/languageProcessing/helpers/html/ignoredElements'
+import { inlineFormattingElements } from '@/app/tru-seo/languageProcessing/helpers/sanitize/stripHTMLTags'
+import { JOIN, isJoiningTag, isWordJoin, projectJoinedText } from '@/app/tru-seo/languageProcessing/helpers/sanitize/inlineJoins'
 
 // Elements whose text the analyzer drops ({@see htmlParser.js}), so a fix must never write there.
 const ANALYZER_SKIPPED_SELECTOR = IGNORED_TAGS.join(',')
+const ANALYZER_SKIPPED_TAGS     = new Set(IGNORED_TAGS)
 
 // Why the last write refused, when the adapter that refused knew why. Block and classic never
 // set it: a no-op fix is common there (button labels, table cells) and alerting would cry wolf.
@@ -97,6 +102,120 @@ function createReplacementValue (value, start, end, replacement) {
 	return replacementValue
 }
 
+const formatKey = format => `${format?.type}:${format?.tagName || ''}${JSON.stringify(format?.attributes || {})}`
+
+const formatKeys = (value, index) => (value.formats?.[index] || []).map(formatKey)
+
+/**
+ * Replaces a range of a rich-text value one formatting run at a time.
+ *
+ * NOTE: a word split by formatting (`<strong>R</strong>ecieve`) keeps it; one insert over the whole
+ * range keeps only the formats every character shares.
+ *
+ * @param {Object} value       The rich-text value being edited.
+ * @param {number} start       The start offset of the replaced range.
+ * @param {number} end         The end offset of the replaced range.
+ * @param {string} replacement The replacement text.
+ * @returns {Object}           The edited rich-text value.
+ */
+function replaceRichTextRange (value, start, end, replacement) {
+	const runs = []
+	for (let index = start; index < end; index++) {
+		const last = runs[runs.length - 1]
+
+		if (last && formatKeys(value, index - 1).join() === formatKeys(value, index).join()) {
+			last.to++
+		} else {
+			runs.push({ from: index, to: index + 1 })
+		}
+	}
+
+	const parts = shareReplacement(replacement, runs.map(run => run.to - run.from))
+	for (let index = runs.length - 1; 0 <= index; index--) {
+		const { from, to } = runs[index]
+
+		value = window.wp.richText.insert(value, createReplacementValue(value, from, to, parts[index]), from, to)
+	}
+
+	return value
+}
+
+// A tag with no format of its own (`<b>`, `<i>`, `<u>`) is `core/unknown`, whose registered tagName
+// is the `*` wildcard; the format itself carries the real tag.
+const formatTagName = (format) => {
+	const registered = window.wp?.data?.select?.('core/rich-text')?.getFormatType?.(format?.type)?.tagName
+	const tagName    = format?.tagName || ('*' !== registered && registered) || (registered ? '' : format?.type)
+
+	return (tagName || '').toLowerCase()
+}
+
+/**
+ * Projects a rich-text value onto the text the spell checker reads.
+ *
+ * A JOIN where formatting changes inside a word, a break (`\n`) where the analyzer doesn't read the
+ * two sides as one word ({@see isJoiningTag}, {@see isWordJoin}), and inline code left out.
+ *
+ * @param {Object} value The rich-text value.
+ * @returns {{text: string, indices: Array<number>}} The projected text, and the rich-text offset of
+ *          each of its characters (-1 for a JOIN or a break).
+ */
+function projectRichText (value) {
+	const indices = []
+	let text       = '',
+		crossedTag = false
+
+	const breakWord = () => {
+		if (text.length && !text.endsWith('\n')) {
+			text += '\n'
+			indices.push(-1)
+		}
+
+		crossedTag = false
+	}
+
+	for (let index = 0; index < value.text.length; index++) {
+		const previous = index ? (value.formats?.[index - 1] || []) : []
+		const current  = value.formats?.[index] || []
+		const keys     = current.map(formatKey)
+		const prevKeys = previous.map(formatKey)
+		const crossed  = [
+			...previous.filter(format => !keys.includes(formatKey(format))),
+			...current.filter(format => !prevKeys.includes(formatKey(format)))
+		]
+
+		for (const format of crossed) {
+			const name = formatTagName(format)
+
+			if (INLINE_FORMATTING_TAGS.has(name.toUpperCase()) && isJoiningTag(name, text.slice(-1))) {
+				crossedTag = true
+			} else {
+				breakWord()
+			}
+		}
+
+		const character = value.text[index]
+
+		// The analyzer drops inline code, and an embedded object or line break is never inside a word.
+		if (current.some(format => ANALYZER_SKIPPED_TAGS.has(formatTagName(format))) || '\ufffc' === character || '\n' === character) {
+			breakWord()
+			continue
+		}
+
+		if (crossedTag && isWordJoin(text.slice(-1), character)) {
+			text += JOIN
+			indices.push(-1)
+		} else if (crossedTag) {
+			breakWord()
+		}
+
+		text += character
+		indices.push(index)
+		crossedTag = false
+	}
+
+	return { text, indices }
+}
+
 /**
  * Replaces a misspelled word with a suggestion in the Block Editor.
  *
@@ -147,7 +266,7 @@ export function replaceInBlockEditor (mark, replacement) {
 		return false
 	}
 
-	const { create, insert, toHTMLString } = window.wp.richText
+	const { create, toHTMLString } = window.wp.richText
 	const richTextValue = create({ html })
 
 	// `word` (mark.sentence) went through normalizeWhitespaces, which folds `&nbsp;`
@@ -160,12 +279,7 @@ export function replaceInBlockEditor (mark, replacement) {
 		return false
 	}
 
-	const newValue = insert(
-		richTextValue,
-		createReplacementValue(richTextValue, charOffset, charOffset + word.length, replacement),
-		charOffset,
-		charOffset + word.length
-	)
+	const newValue = replaceRichTextRange(richTextValue, charOffset, charOffset + word.length, replacement)
 	const newHtml = toHTMLString({ value: newValue })
 
 	const RichTextData = window.wp?.richText?.RichTextData
@@ -428,21 +542,22 @@ export function replaceAllInBlockEditor (clientId, word, replacement) {
 	const isRichTextData = 'object' === typeof content && 'function' === typeof content.toHTMLString
 	const html = isRichTextData ? content.toHTMLString() : String(content)
 
-	const { create, insert, toHTMLString } = window.wp.richText
+	const { create, toHTMLString } = window.wp.richText
 	const wordRegex = new RegExp(wordBoundaryPattern(word), 'gu')
 	const positions = []
 	let richTextValue = create({ html }),
 	 match
 
-	while (null !== (match = wordRegex.exec(richTextValue.text))) {
-		const formats = richTextValue.formats.slice(match.index, match.index + match[0].length)
+	// Matched as the spell checker reads the block, so a fix finds exactly the words flagged.
+	const prose             = projectRichText(richTextValue)
+	const { text, indices } = projectJoinedText(prose.text)
 
-		// Inline `<code>` is a format here, not an element, and the analyzer drops its text.
-		if (formats.some(charFormats => charFormats?.some(format => 'core/code' === format?.type))) {
-			continue
-		}
-
-		positions.push({ start: match.index, end: match.index + match[0].length, matched: match[0] })
+	while (null !== (match = wordRegex.exec(text))) {
+		positions.push({
+			start   : prose.indices[indices[match.index]],
+			end     : prose.indices[indices[match.index + match[0].length - 1]] + 1,
+			matched : match[0]
+		})
 	}
 
 	if (!positions.length) {
@@ -450,16 +565,11 @@ export function replaceAllInBlockEditor (clientId, word, replacement) {
 	}
 
 	for (let i = positions.length - 1; 0 <= i; i--) {
-		richTextValue = insert(
+		richTextValue = replaceRichTextRange(
 			richTextValue,
-			createReplacementValue(
-				richTextValue,
-				positions[i].start,
-				positions[i].end,
-				matchCase(positions[i].matched, replacement)
-			),
 			positions[i].start,
-			positions[i].end
+			positions[i].end,
+			matchCase(positions[i].matched, replacement)
 		)
 	}
 
@@ -480,6 +590,9 @@ export function replaceAllInBlockEditor (clientId, word, replacement) {
 /**
  * Replaces every whole-word occurrence of a word in a term's description textarea.
  *
+ * NOTE: the textarea holds raw HTML, so words are matched the way the spell checker reads them
+ * ({@see replaceInStoredValue}) and the markup around them is left byte for byte.
+ *
  * @since 5.0.1
  *
  * @param {HTMLTextAreaElement} textarea          The term description textarea.
@@ -489,11 +602,9 @@ export function replaceAllInBlockEditor (clientId, word, replacement) {
  * @returns {boolean}                             Whether any occurrence was replaced.
  */
 export function replaceAllWordInTermDescription (textarea, word, replacement, triggerReanalysis = true) {
-	const wordRegex = new RegExp(wordBoundaryPattern(word), 'gu')
-	const original  = textarea.value || ''
-
-	wordRegex.lastIndex = 0
-	if (!wordRegex.test(original)) {
+	// A term's analysed text keeps every bracket that isn't a registered shortcode, `[sic]` included.
+	const outcome = replaceInStoredValue(textarea.value || '', word, replacement, { shortcodes: false })
+	if (!outcome) {
 		return false
 	}
 
@@ -502,9 +613,7 @@ export function replaceAllWordInTermDescription (textarea, word, replacement, tr
 	const selectionStart = textarea.selectionStart
 	const selectionEnd   = textarea.selectionEnd
 
-	wordRegex.lastIndex = 0
-	// Function replacer so `$` sequences in the replacement aren't treated as special patterns.
-	textarea.value = original.replace(wordRegex, match => matchCase(match, replacement))
+	textarea.value = outcome.text
 
 	const maxCaret = textarea.value.length
 	textarea.setSelectionRange(Math.min(selectionStart, maxCaret), Math.min(selectionEnd, maxCaret))
@@ -520,8 +629,98 @@ export function replaceAllWordInTermDescription (textarea, word, replacement, tr
 	return true
 }
 
+// Elements the analyzer reads through without a word break ({@see stripInlineFormattingTags}).
+const INLINE_FORMATTING_TAGS = new Set(inlineFormattingElements.map(tag => tag.toUpperCase()))
+
+// Stands where the analyzer breaks a word, so a match can never span it. Not a word character,
+// and no flagged word holds one.
+const WORD_BREAK = '\n'
+
+/**
+ * Builds the Classic editor body's text with a JOIN at each inline tag, as the spell checker reads it.
+ *
+ * Inline formatting is read through, so a word split by a tag (`<strong>R</strong>ecieve`) is one
+ * run of text, as it is to the analyzer. Every other element, a tag join the analyzer doesn't read
+ * as one word ({@see isWordJoin}), and text it drops all break the run.
+ *
+ * @param {HTMLElement} body The TinyMCE body.
+ * @returns {{text: string, segments: Array<{node: Text, start: number, end: number}>}} The text and
+ *          where each text node sits in it.
+ */
+function buildClassicWordStream (body) {
+	const segments = []
+	let text       = '',
+		crossedTag = false
+
+	const breakWord = () => {
+		if (text.length && !text.endsWith(WORD_BREAK)) {
+			text += WORD_BREAK
+		}
+
+		crossedTag = false
+	}
+
+	const visit = (node) => {
+		if (Node.TEXT_NODE === node.nodeType) {
+			const data = node.nodeValue || ''
+			if (!data.length) {
+				return
+			}
+
+			if (crossedTag && isWordJoin(text.slice(-1), data.charAt(0))) {
+				text += JOIN
+			} else if (crossedTag) {
+				breakWord()
+			}
+
+			segments.push({ node, start: text.length, end: text.length + data.length })
+			text      += data
+			crossedTag = false
+
+			return
+		}
+
+		if (Node.ELEMENT_NODE !== node.nodeType) {
+			return
+		}
+
+		// The analyzer drops this text, so it was never flagged and is never written.
+		if (node.matches(ANALYZER_SKIPPED_SELECTOR)) {
+			breakWord()
+
+			return
+		}
+
+		// Both edges of an inline element are a tag the next text is joined across.
+		const edge = () => {
+			if (INLINE_FORMATTING_TAGS.has(node.tagName) && isJoiningTag(node.tagName, text.slice(-1))) {
+				crossedTag = true
+
+				return
+			}
+
+			breakWord()
+		}
+
+		edge()
+		for (const child of node.childNodes) {
+			visit(child)
+		}
+		edge()
+	}
+
+	for (const child of body.childNodes) {
+		visit(child)
+	}
+
+	return { text, segments }
+}
+
 /**
  * Replaces every whole-word occurrence of a misspelled word in the Classic editor.
+ *
+ * NOTE: a word split by inline formatting is matched as one word, and the replacement is shared out
+ * over its text nodes by the characters each held, so `<strong>R</strong>ecieve` keeps its bold R.
  *
  * @since 5.0.0
  *
@@ -537,39 +736,38 @@ export function replaceAllWordInClassicEditor (word, replacement, triggerReanaly
 		return 0
 	}
 
-	const doc       = editor.getDoc?.() || body.ownerDocument || document
+	const { text: stream, segments } = buildClassicWordStream(body)
+	const { text, indices }          = projectJoinedText(stream)
 	const wordRegex = new RegExp(wordBoundaryPattern(word), 'gu')
-	const walker    = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT)
-	const targets   = []
-	let node,
-		count = 0
+	const writes    = []
+	let count       = 0,
+		match
 
-	while (null !== (node = walker.nextNode())) {
-		// The analyzer drops this text, so it was never flagged.
-		if (node.parentElement?.closest(ANALYZER_SKIPPED_SELECTOR)) {
-			continue
-		}
+	while (null !== (match = wordRegex.exec(text))) {
+		// The stream offsets the match covers, without the JOINs between its pieces.
+		const covered = indices.slice(match.index, match.index + match[0].length)
+		const pieces  = segments
+			.filter(segment => covered.some(offset => segment.start <= offset && offset < segment.end))
+			.map(segment => {
+				const inside = covered.filter(offset => segment.start <= offset && offset < segment.end)
 
-		wordRegex.lastIndex = 0
-		if (wordRegex.test(node.nodeValue || '')) {
-			targets.push(node)
-		}
+				return { node: segment.node, from: inside[0] - segment.start, to: inside[inside.length - 1] + 1 - segment.start }
+			})
+
+		const parts = shareReplacement(matchCase(match[0], replacement), pieces.map(piece => piece.to - piece.from))
+		pieces.forEach((piece, index) => writes.push({ ...piece, text: parts[index] }))
+
+		count++
 	}
 
-	if (!targets.length) {
+	if (!count) {
 		return 0
 	}
 
-	for (const textNode of targets) {
-		wordRegex.lastIndex = 0
-		// Function replacer so `$` sequences in the replacement (e.g. "$&") aren't
-		// treated as special patterns by String.prototype.replace, and so each match
-		// can be tallied into the returned count while keeping its own capitalisation.
-		textNode.nodeValue = textNode.nodeValue.replace(wordRegex, match => {
-			count++
-
-			return matchCase(match, replacement)
-		})
+	// Right to left, so a write never shifts the offsets of one still to come in the same node.
+	for (const write of writes.reverse()) {
+		const value = write.node.nodeValue
+		write.node.nodeValue = value.slice(0, write.from) + write.text + value.slice(write.to)
 	}
 
 	// Merge annotation-split siblings so TinyMCE's serializer stays clean, then
@@ -626,7 +824,7 @@ export async function replaceWordInContent (word, replacement, triggerReanalysis
 		return replaceAllWordInClassicEditor(word, replacement, triggerReanalysis)
 	}
 
-	const blocks = window.wp?.data?.select?.('core/block-editor')?.getBlocks?.() || []
+	const blocks = getPostContentBlocks()
 	if (!blocks.length) {
 		return 0
 	}

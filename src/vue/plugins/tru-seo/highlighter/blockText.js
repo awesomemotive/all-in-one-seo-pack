@@ -3,6 +3,7 @@ import { IGNORED_CLASSES, IGNORED_TAGS } from '@/app/tru-seo/languageProcessing/
 import { getEditorDocument } from '@/vue/utils/editor'
 import { createElement, getOuterText } from '@/vue/utils/html'
 import { normalizeWhitespaces } from '@/vue/utils/postData/helpers'
+import { buildTextStream } from './textStream'
 
 // Blocks whose only rich text lives in an attribute of their own name.
 export const BLOCK_TEXT_ATTRIBUTES = {
@@ -153,6 +154,29 @@ export const getNativeBlockSkipped = (block) => {
 		}
 
 		return ranges
+	} catch (_e) {
+		return []
+	}
+}
+
+/**
+ * Where inline formatting splits getNativeBlockText(), and whether the spell checker reads a word
+ * through it ({@see textStream.js:buildTextStream}).
+ *
+ * @param {Object} block The Gutenberg block object.
+ * @returns {Array<{offset: number, join: boolean}>} The breaks, in document order.
+ */
+export const getNativeBlockBreaks = (block) => {
+	try {
+		const html = getRawBlockHtml(block)
+		if (!/<[a-z]/i.test(html)) {
+			return []
+		}
+
+		// Unmappable text (a table's cells, a block separator) gets no breaks rather than wrong ones.
+		const stream = buildTextStream(createElement(html, 'div', false))
+
+		return normalizeWhitespaces(stream.text) === getNativeBlockText(block) ? stream.breaks : []
 	} catch (_e) {
 		return []
 	}

@@ -22,6 +22,14 @@ class Sitemaps {
 	 * @return \WP_REST_Response The response.
 	 */
 	public static function deleteStaticFiles() {
+		// In multisite, only super admins may delete files from the network root.
+		if ( is_multisite() && ! is_super_admin() ) {
+			return new \WP_REST_Response( [
+				'success' => false,
+				'message' => 'You do not have permission to access this site.'
+			], 403 );
+		}
+
 		$detectedFiles = aioseo()->sitemap->helpers->getStaticSitemapFiles();
 		if ( ! count( $detectedFiles ) ) {
 			return new \WP_REST_Response( [
@@ -38,14 +46,41 @@ class Sitemaps {
 			], 400 );
 		}
 
+		$failedFiles = [];
 		foreach ( $detectedFiles as $file ) {
-			$fs->fs->delete( $file, false, 'f' );
+			if ( ! $fs->fs->delete( $file, false, 'f' ) ) {
+				$failedFiles[] = basename( $file );
+			}
 		}
 
-		Models\Notification::deleteNotificationByName( 'sitemap-static-files' );
+		if ( empty( $failedFiles ) ) {
+			Models\Notification::deleteNotificationByName( 'sitemap-static-files' );
+
+			return new \WP_REST_Response( [
+				'success'       => true,
+				'message'       => 'All static sitemap files deleted.',
+				'notifications' => Models\Notification::getNotifications()
+			], 200 );
+		}
+
+		$failedFiles  = array_map( 'esc_html', $failedFiles );
+		$notification = Models\Notification::getNotificationByName( 'sitemap-static-files' );
+		if ( $notification->exists() ) {
+			$notification->content = sprintf(
+				// Translators: 1 - The plugin short name ("AIOSEO").
+				__( '%1$s could not delete the following static sitemap files. Please delete them manually, for example via FTP or your hosting file manager:', 'all-in-one-seo-pack' ),
+				AIOSEO_PLUGIN_SHORT_NAME
+			) . '<ul><li><strong>' . implode( '</strong></li><li><strong>', $failedFiles ) . '</strong></li></ul>';
+			$notification->save();
+		}
 
 		return new \WP_REST_Response( [
-			'success'       => true,
+			'success'       => false,
+			'message'       => sprintf(
+				// Translators: 1 - A comma-separated list of file names.
+				__( 'Could not delete: %1$s.', 'all-in-one-seo-pack' ),
+				implode( ', ', $failedFiles )
+			),
 			'notifications' => Models\Notification::getNotifications()
 		], 200 );
 	}

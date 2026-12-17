@@ -235,14 +235,17 @@ class Llms {
 	 * NOTE: the robots tiers are left to {@see getContent()}: a post's robots settings are saved
 	 * after its status transition, so checking them here could skip a needed rebuild.
 	 *
-	 * @since 5.0.6
+	 * @since   5.0.6
+	 * @version 5.0.7 Drops stored post types that are no longer public.
 	 *
 	 * @return string[] The post type names.
 	 */
 	protected function getIncludedPostTypes() {
-		$postTypes = aioseo()->options->sitemap->llms->advancedSettings->postTypes->all
-			? aioseo()->helpers->getPublicPostTypes( true )
-			: aioseo()->options->sitemap->llms->advancedSettings->postTypes->included;
+		$publicPostTypes = aioseo()->helpers->getPublicPostTypes( true );
+		$includedPostTypes = array_filter( aioseo()->options->sitemap->llms->advancedSettings->postTypes->included, 'is_string' );
+		$postTypes         = aioseo()->options->sitemap->llms->advancedSettings->postTypes->all
+			? $publicPostTypes
+			: array_values( array_intersect( $includedPostTypes, $publicPostTypes ) );
 
 		return array_values( array_filter( $postTypes, function( $type ) {
 			return 'attachment' !== $type;
@@ -421,6 +424,7 @@ class Llms {
 	 *
 	 * @since   4.8.4
 	 * @version 5.0.2 Apply the robots tiers via isPostTypeIncludable()/isTaxonomyIncludable().
+	 * @version 5.0.7 Drops stored taxonomies that are no longer public.
 	 *
 	 * @param  bool   $llmsFull Whether to include the llms-full.txt file.
 	 * @return string           The content of the llms.txt file.
@@ -433,7 +437,8 @@ class Llms {
 		if ( $includeAllTaxonomies ) {
 			$taxonomies = aioseo()->helpers->getPublicTaxonomies( true );
 		} else {
-			$taxonomies = $includedTaxonomies;
+			$includedTaxonomies = array_filter( $includedTaxonomies, 'is_string' );
+			$taxonomies         = array_values( array_intersect( $includedTaxonomies, aioseo()->helpers->getPublicTaxonomies( true ) ) );
 		}
 
 		// includedPostTypes()/includedTaxonomies() read their lists from sitemap->{type}, which this

@@ -2,7 +2,7 @@ import htm from 'htm'
 import { usePostEditorStore, useRootStore, useTagsStore } from '@/vue/stores'
 import { customFieldValue } from '@/vue/utils/postData/customFields'
 import { canLoadBlocks } from '@/vue/utils/context'
-import { decodeHTMLEntities } from '@/vue/utils/helpers'
+import { decodeHTMLEntities, versionCompare } from '@/vue/utils/helpers'
 
 /**
  * Use standard JavaScript Tagged Template Literals in place of WPs JSX
@@ -318,6 +318,23 @@ export const getBlockLocation = (attributes, context = {}) => {
 		locationId,
 		isCurrentLocation : isLocationPostType && locationId === currentPost.id
 	}
+}
+
+/**
+ * Returns the InnerBlocks `template` prop, which is only needed where the block type settings can't declare it.
+ *
+ * NOTE: WordPress 7.2 and Gutenberg 23.8 read `template` from the block type settings and deprecate the prop.
+ *
+ * @param   {Array}            template The inner blocks template, also declared in the block type settings.
+ * @returns {Array|undefined}           The template, or undefined when the block type settings already apply it.
+ */
+export const getInnerBlocksTemplateProp = (template) => {
+	const { wpVersion, gutenbergVersion } = useRootStore().aioseo
+	const supportsBlockTypeTemplate       = gutenbergVersion
+		? versionCompare(gutenbergVersion, '23.8', '>=')
+		: !!wpVersion && versionCompare(wpVersion, '7.2', '>=')
+
+	return supportsBlockTypeTemplate ? undefined : template
 }
 
 export const useBlockProps     = window.wp.blockEditor?.useBlockProps || (() => ({}))

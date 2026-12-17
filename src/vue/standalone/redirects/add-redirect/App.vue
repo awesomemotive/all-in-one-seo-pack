@@ -105,12 +105,12 @@ export default {
 			this.target.outerHTML = this.strings.redirectAdded
 		},
 		loadRedirect (manualUrlsHash) {
-			if (!allowed('aioseo_redirects_manage')) {
+			if (!allowed('aioseo_redirects_manage') || !/^[a-zA-Z0-9]+$/.test(manualUrlsHash || '')) {
 				return Promise.resolve()
 			}
 
 			this.loading = true
-			http.get(links.restUrl('redirects/manual-redirects/' + manualUrlsHash))
+			http.get(links.restUrl('redirects/manual-redirects/' + encodeURIComponent(manualUrlsHash)))
 				.then(response => {
 					this.urls = response.body.redirects
 					this.loading = false

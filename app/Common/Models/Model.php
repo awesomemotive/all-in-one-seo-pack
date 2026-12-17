@@ -87,6 +87,26 @@ class Model implements \JsonSerializable {
 	protected $pk = 'id';
 
 	/**
+	 * Whether an insert that a unique key rejects updates the conflicting row instead of failing.
+	 *
+	 * NOTE: Opt-in per model. Leave it off where the caller reports the rejected write back to the user.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @var bool
+	 */
+	protected $upsertOnDuplicateKey = false;
+
+	/**
+	 * The field values an upsert compares against, so it only overwrites the fields the caller changed.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @var array|null
+	 */
+	private $insertBaseline = null;
+
+	/**
 	 * The ID of the model.
 	 * This needs to be null in order for MySQL to auto-increment correctly if the NO_AUTO_VALUE_ON_ZERO SQL mode is enabled.
 	 *
@@ -360,6 +380,7 @@ class Model implements \JsonSerializable {
 	 *
 	 * @since   4.0.0
 	 * @version 5.0.1 Records the write error in $lastError.
+	 * @version 5.0.7 Inserts upsert on a unique-key conflict for models that opt in.
 	 */
 	public function save() {
 		$fields = $this->transform( $this->filter( (array) get_object_vars( $this ) ) );
@@ -397,11 +418,7 @@ class Model implements \JsonSerializable {
 					$fields['created'] = gmdate( 'Y-m-d H:i:s' );
 					$fields['updated'] = gmdate( 'Y-m-d H:i:s' );
 
-					$id = aioseo()->core->db
-						->insert( $this->table )
-						->set( $fields )
-						->run()
-						->insertId();
+					$id = $this->insertRow( $fields );
 
 					$writeError = aioseo()->core->db->lastError();
 
@@ -413,11 +430,7 @@ class Model implements \JsonSerializable {
 				$fields['created'] = gmdate( 'Y-m-d H:i:s' );
 				$fields['updated'] = gmdate( 'Y-m-d H:i:s' );
 
-				$id = aioseo()->core->db
-					->insert( $this->table )
-					->set( $fields )
-					->run()
-					->insertId();
+				$id = $this->insertRow( $fields );
 
 				$writeError = aioseo()->core->db->lastError();
 
@@ -432,6 +445,55 @@ class Model implements \JsonSerializable {
 
 		// Set after the refresh, which reconstructs the model.
 		$this->lastError = $writeError;
+	}
+
+	/**
+	 * Inserts the row, upserting onto the conflicting row for models that opt in.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @param  array $fields The fields being inserted.
+	 * @return int           The ID of the inserted or updated row.
+	 */
+	private function insertRow( $fields ) {
+		$query = aioseo()->core->db
+			->insert( $this->table )
+			->set( $fields );
+
+		if ( $this->upsertOnDuplicateKey ) {
+			$pk     = $this->pk;
+			$upsert = $fields;
+
+			// created and the primary key belong to the row that is already there.
+			unset( $upsert['created'], $upsert[ $pk ] );
+
+			// The conflicting row is a concurrent first write. Writing back the defaults this model started
+			// from would erase whatever that write saved.
+			if ( null !== $this->insertBaseline ) {
+				foreach ( $this->insertBaseline as $column => $value ) {
+					if ( array_key_exists( $column, $upsert ) && $upsert[ $column ] === $value ) {
+						unset( $upsert[ $column ] );
+					}
+				}
+			}
+
+			// Without this, insert_id is 0 whenever the upsert leaves the conflicting row unchanged.
+			$query->onDuplicate( $upsert )
+				->onDuplicateRaw( "`{$pk}` = LAST_INSERT_ID(`{$pk}`)" );
+		}
+
+		return $query->run()->insertId();
+	}
+
+	/**
+	 * Records the current field values as the baseline a conflicting insert compares against.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @return void
+	 */
+	public function setInsertBaseline() {
+		$this->insertBaseline = $this->transform( $this->filter( (array) get_object_vars( $this ) ) );
 	}
 
 	/**

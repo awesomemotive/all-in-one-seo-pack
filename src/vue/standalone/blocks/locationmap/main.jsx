@@ -70,10 +70,6 @@ export const settings = {
 		const vueAioseoId   = 'aioseo-location-map-' + clientId
 		const isLocationPostType = postEditorStore.currentPost.postType === rootStore.aioseo.localBusiness.postTypeName
 
-		// Default dynamic attribute
-		attributes.label      = attributes.label || __('Our location:', td)
-		attributes.updated    = attributes.updated || Date.now()
-
 		// A block shows its own Location, or the one it renders for. Derived, not saved: the server falls back the same way.
 		const { locationId, isCurrentLocation } = getBlockLocation(attributes, context)
 

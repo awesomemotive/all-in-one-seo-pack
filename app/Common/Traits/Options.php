@@ -802,7 +802,8 @@ trait Options {
 	/**
 	 * Sanitizes the value before allowing it to be saved.
 	 *
-	 * @since 4.0.0
+	 * @since   4.0.0
+	 * @version 5.0.7 Array entries holding JSON stay valid JSON.
 	 *
 	 * @param  mixed  $value The value to sanitize.
 	 * @param  string $type  The type of sanitization to do.
@@ -826,13 +827,56 @@ trait Options {
 						continue;
 					}
 
-					$array[ $k ] = sanitize_text_field( $preserveHtml ? htmlspecialchars( $v, ENT_NOQUOTES, 'UTF-8' ) : $v );
+					$array[ $k ] = $this->sanitizeArrayEntry( $v, $preserveHtml );
 				}
 
 				return $array;
 			case 'float':
 				return floatval( $value );
 		}
+	}
+
+	/**
+	 * Sanitizes a single array entry, keeping a JSON entry valid.
+	 *
+	 * NOTE: sanitize_text_field() encodes everything after a stray "<", quotes included, which breaks a JSON entry.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @param  mixed  $value        The entry.
+	 * @param  bool   $preserveHtml Whether to encode HTML before sanitizing.
+	 * @return string               The sanitized entry.
+	 */
+	protected function sanitizeArrayEntry( $value, $preserveHtml ) {
+		$sanitize  = function ( $string ) use ( $preserveHtml ) {
+			return sanitize_text_field( $preserveHtml ? htmlspecialchars( $string, ENT_NOQUOTES, 'UTF-8' ) : $string );
+		};
+		$sanitized = $sanitize( $value );
+		if ( ! is_string( $value ) || is_array( json_decode( $sanitized, true ) ) ) {
+			return $sanitized;
+		}
+
+		$decoded = json_decode( $value, true );
+		if ( ! is_array( $decoded ) ) {
+			return $sanitized;
+		}
+
+		$sanitizeJson = function ( $data ) use ( &$sanitizeJson, $sanitize ) {
+			$clean = [];
+			foreach ( $data as $key => $field ) {
+				$key = is_string( $key ) ? $sanitize( $key ) : $key;
+				if ( is_array( $field ) ) {
+					$clean[ $key ] = $sanitizeJson( $field );
+					continue;
+				}
+
+				$clean[ $key ] = is_string( $field ) ? $sanitize( $field ) : $field;
+			}
+
+			return $clean;
+		};
+
+		return (string) wp_json_encode( $sanitizeJson( $decoded ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 	}
 
 	/**

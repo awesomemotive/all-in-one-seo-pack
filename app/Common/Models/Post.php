@@ -100,9 +100,22 @@ class Post extends Model {
 	];
 
 	/**
+	 * Writes onto the existing row when the unique post_id index rejects an insert.
+	 *
+	 * NOTE: That insert is a concurrent first write for the same post. Reporting the conflict
+	 * would surface a duplicate-key error for a save the caller cannot retry.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @var bool
+	 */
+	protected $upsertOnDuplicateKey = true;
+
+	/**
 	 * Returns a Post with a given ID.
 	 *
-	 * @since 4.0.0
+	 * @since   4.0.0
+	 * @version 5.0.7 Reads the lowest-id row only.
 	 *
 	 * @param  int  $postId The post ID.
 	 * @return Post         The Post object.
@@ -119,6 +132,8 @@ class Post extends Model {
 
 		$post = aioseo()->core->db->start( 'aioseo_posts' )
 			->where( 'post_id', $postId )
+			->orderBy( 'id ASC' )
+			->limit( 1 )
 			->run()
 			->model( 'AIOSEO\\Plugin\\Common\\Models\\Post' );
 
@@ -132,7 +147,14 @@ class Post extends Model {
 		// Set options object.
 		$post = self::setOptionsDefaults( $post );
 
-		return apply_filters( 'aioseo_get_post', $post );
+		$post = apply_filters( 'aioseo_get_post', $post );
+
+		// Mid-update, the previous version's Model class can still be loaded without this method.
+		if ( $post instanceof self && ! $post->exists() && method_exists( $post, 'setInsertBaseline' ) ) {
+			$post->setInsertBaseline();
+		}
+
+		return $post;
 	}
 
 	/**
@@ -377,6 +399,23 @@ class Post extends Model {
 		}
 
 		return $post;
+	}
+
+	/**
+	 * Saves the model, unless the row would belong to no post.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @return void
+	 */
+	public function save() {
+		// post_id is NOT NULL unsigned, so MySQL casts anything that is not a positive integer to 0 and the
+		// row belongs to nothing. Every falsy lookup then matches it, and no post can ever reach it.
+		if ( (int) $this->post_id <= 0 ) {
+			return;
+		}
+
+		parent::save();
 	}
 
 	/**
@@ -865,6 +904,18 @@ class Post extends Model {
 	}
 
 	/**
+	 * Returns the sitemap priority rounded to one decimal in the 0..1 range, or null (default) for anything else.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @param  mixed      $priority The raw priority.
+	 * @return float|null           The sanitized priority.
+	 */
+	public static function sanitizePriority( $priority ) {
+		return is_numeric( $priority ) && $priority >= 0 && $priority <= 1 ? round( (float) $priority, 1 ) : null;
+	}
+
+	/**
 	 * Sanitizes the post data and sets it (or the default value) to the Post object.
 	 *
 	 * @since 4.1.5
@@ -914,7 +965,7 @@ class Post extends Model {
 			$thePost->options->truSeo->highlightingEnabled = (bool) $data['options']['truSeo']['highlightingEnabled'];
 		}
 		if ( array_key_exists( 'priority', $data ) ) {
-			$thePost->priority = is_numeric( $data['priority'] ) ? (float) $data['priority'] : null;
+			$thePost->priority = self::sanitizePriority( $data['priority'] );
 		}
 		if ( array_key_exists( 'schema', $data ) ) {
 			$thePost->schema = ! empty( $data['schema'] ) ? self::getDefaultSchemaOptions( $data['schema'] ) : null;

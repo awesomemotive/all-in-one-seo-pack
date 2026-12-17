@@ -15,7 +15,8 @@ class BreadcrumbList extends Graph {
 	/**
 	 * Returns the graph data.
 	 *
-	 * @since 4.0.0
+	 * @since   4.0.0
+	 * @version 5.0.7 Drop crumb labels that aren't text.
 	 *
 	 * @return array The graph data.
 	 */
@@ -37,6 +38,26 @@ class BreadcrumbList extends Graph {
 		$trailLength = count( $breadcrumbs );
 		if ( ! $trailLength ) {
 			return [];
+		}
+
+		// Resolve breadcrumb tags only in format-based crumbs so the schema matches the visible
+		// breadcrumbs. Post-title, term, author and date crumbs carry plain text (e.g. get_the_title())
+		// and must not be re-parsed — a '#' in a title would otherwise be matched as a breadcrumb tag.
+		$formatBased = [ 'prefix', 'postTypeArchive', 'search', 'notFound', 'paged' ];
+		foreach ( $breadcrumbs as $k => $breadcrumb ) {
+			// A crumb added through the aioseo_breadcrumbs_trail filter can carry any value as its label.
+			if ( isset( $breadcrumb['label'] ) && ! is_scalar( $breadcrumb['label'] ) ) {
+				$breadcrumbs[ $k ]['label'] = '';
+				continue;
+			}
+
+			if ( in_array( $breadcrumb['type'] ?? '', $formatBased, true ) ) {
+				$label = aioseo()->breadcrumbs->tags->replaceTags( $breadcrumb['label'] ?? '', $breadcrumb );
+				$label = aioseo()->helpers->decodeHtmlEntities( $label );
+
+				// Tag values can carry visitor input (the search query), so keep the schema cleaner from parsing smart tags in them.
+				$breadcrumbs[ $k ]['label'] = aioseo()->tags->escapeTags( $label );
+			}
 		}
 
 		$listItems = [];
@@ -65,7 +86,7 @@ class BreadcrumbList extends Graph {
 			if ( $trailLength > $breadcrumb['position'] && ! empty( $breadcrumbs[ $breadcrumb['position'] ]['label'] ) ) {
 				$listItem['nextItem'] = [
 					'@type' => 'ListItem',
-					'@id'   => $breadcrumbs[ $breadcrumb['position'] ]['link'] . '#listItem',
+					'@id'   => ( $breadcrumbs[ $breadcrumb['position'] ]['link'] ?? '' ) . '#listItem',
 					'name'  => $breadcrumbs[ $breadcrumb['position'] ]['label'],
 				];
 			}
@@ -73,7 +94,7 @@ class BreadcrumbList extends Graph {
 			if ( 1 < $breadcrumb['position'] && ! empty( $breadcrumbs[ $breadcrumb['position'] - 2 ]['label'] ) ) {
 				$listItem['previousItem'] = [
 					'@type' => 'ListItem',
-					'@id'   => $breadcrumbs[ $breadcrumb['position'] - 2 ]['link'] . '#listItem',
+					'@id'   => ( $breadcrumbs[ $breadcrumb['position'] - 2 ]['link'] ?? '' ) . '#listItem',
 					'name'  => $breadcrumbs[ $breadcrumb['position'] - 2 ]['label'],
 				];
 			}

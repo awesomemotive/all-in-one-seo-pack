@@ -12,9 +12,9 @@ import {
 } from './tinymce'
 
 import { overlapsSkipped } from './textStream'
-import { BLOCK_TEXT_ATTRIBUTES, ZERO_WIDTH, getNativeBlockSkipped, getNativeBlockText, getRawBlockText } from './blockText'
+import { BLOCK_TEXT_ATTRIBUTES, ZERO_WIDTH, getNativeBlockBreaks, getNativeBlockSkipped, getNativeBlockText, getRawBlockText } from './blockText'
 
-import { escapeRegex, wordBoundaryPattern } from '@/vue/utils/regex'
+import { escapeRegex, findSentenceRanges, wordBoundaryPattern } from '@/vue/utils/regex'
 
 export { getNativeBlockSkipped, getNativeBlockText, isAnalyzerSkippedBlock } from './blockText'
 
@@ -115,11 +115,16 @@ const getRichTextRangeMapper = (block) => {
  * @param {string} content   The block's plain text.
  * @param {string} sentence  The flagged sentence (or single word).
  * @param {Array}  [skipped] Ranges of `content` the analyzer drops ({@see getNativeBlockSkipped}).
+ * @param {Array}  [breaks]  Where formatting splits `content`, for a spelling word ({@see getNativeBlockBreaks}).
  * @returns {{start: number, end: number}|null} The range, or null when not found.
  */
-export const findSentenceRange = (content, sentence, skipped = []) => {
+export const findSentenceRange = (content, sentence, skipped = [], breaks = []) => {
 	if (!content || !sentence) {
 		return null
+	}
+
+	if (breaks.length && !sentence.includes(' ')) {
+		return findSentenceRanges(content, sentence, breaks).find(range => !overlapsSkipped(range, skipped)) || null
 	}
 
 	const isSingleWord = !sentence.includes(' ')
@@ -172,7 +177,8 @@ export const recomputeNativeBlockMarkRanges = (marks) => {
 			continue
 		}
 
-		const range = findSentenceRange(getNativeBlockText(block), hm.sentence, getNativeBlockSkipped(block))
+		const breaks = 'spellingChecker' === hm.analyzer ? getNativeBlockBreaks(block) : []
+		const range  = findSentenceRange(getNativeBlockText(block), hm.sentence, getNativeBlockSkipped(block), breaks)
 		if (range) {
 			hm.range = range
 		}

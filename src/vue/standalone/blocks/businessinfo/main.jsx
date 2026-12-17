@@ -66,15 +66,6 @@ export const settings = {
 		let { locations } = props
 		const vueAioseoId   = 'aioseo-' + clientId
 
-		// Default dynamic attribute
-		attributes.addressLabel = attributes.addressLabel || __('Address', td)
-		attributes.vatIdLabel = attributes.vatIdLabel || __('VAT ID', td)
-		attributes.taxIdLabel = attributes.taxIdLabel || __('Tax ID', td)
-		attributes.phoneLabel = attributes.phoneLabel || __('Phone', td)
-		attributes.faxLabel = attributes.faxLabel || __('Fax', td)
-		attributes.emailLabel = attributes.emailLabel || __('Email', td)
-		attributes.updated = attributes.updated || Date.now()
-
 		const isLocationPostType = postEditorStore.currentPost.postType === rootStore.aioseo.localBusiness.postTypeName
 
 		// A block shows its own Location, or the one it renders for. Derived, not saved: the server falls back the same way.

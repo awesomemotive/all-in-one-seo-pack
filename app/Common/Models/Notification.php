@@ -628,9 +628,9 @@ class Notification extends Model {
 					break;
 				case 'button1_action':
 				case 'button2_action':
-					// Only links to our own site, so the internal "http://action#" and "http://route#" forms can't come from the feed.
+					// Any site is allowed, but the internal "http://action#" and "http://route#" forms can't come from the feed.
 					$url              = is_string( $value ) && preg_match( '#^https?://#i', trim( $value ) ) ? esc_url_raw( trim( $value ), [ 'http', 'https' ] ) : '';
-					$fields[ $field ] = '' !== $url && self::isRemoteButtonHost( $url ) ? $url : null;
+					$fields[ $field ] = '' !== $url && ! self::isInternalButtonUrl( $url ) ? $url : null;
 					break;
 			}
 		}
@@ -639,17 +639,17 @@ class Notification extends Model {
 	}
 
 	/**
-	 * Checks whether a remote button URL points to aioseo.com or one of its subdomains.
+	 * Checks whether a remote button URL has no host or is one of the internal "action" and "route" forms.
 	 *
-	 * @since 5.0.6.2
+	 * @since {next}
 	 *
 	 * @param  string $url The URL.
-	 * @return bool        Whether the host is allowed.
+	 * @return bool        Whether the URL has to be dropped.
 	 */
-	private static function isRemoteButtonHost( $url ) {
+	private static function isInternalButtonUrl( $url ) {
 		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
 
-		return 'aioseo.com' === $host || '.aioseo.com' === substr( $host, -11 );
+		return '' === $host || in_array( $host, [ 'action', 'route' ], true );
 	}
 
 	/**

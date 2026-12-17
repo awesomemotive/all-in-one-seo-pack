@@ -252,14 +252,22 @@ export const arrayUnique = (array) => {
 	return Array.from(new Set(array))
 }
 
+/**
+ * Strips the HTML tags from a string and decodes its HTML entities.
+ *
+ * NOTE: The string is parsed into a template, whose content is inert: no scripts run and no images load.
+ *
+ * @param   {string} string The string.
+ * @returns {string}        The decoded text.
+ */
 export const decodeHTMLEntities = string => {
-	const element = document.createElement('div')
 	if (string && 'string' === typeof string) {
-		// strip script/html tags
-		string              = string.replace(/<script[^>]*>([\S\s]*?)<\/script>/gmi, '')
-		string              = string.replace(/<\/?\w(?:[^"'>]|"[^"]*"|'[^']*')*>/gmi, '')
-		element.innerHTML   = string
-		string              = element.textContent
+		string = string.replace(/<script[^>]*>([\S\s]*?)<\/script>/gmi, '')
+		string = string.replace(/<\/?\w(?:[^"'>]|"[^"]*"|'[^']*')*>/gmi, '')
+
+		const template     = document.createElement('template')
+		template.innerHTML = string
+		string             = template.content.textContent
 	}
 	return string
 }

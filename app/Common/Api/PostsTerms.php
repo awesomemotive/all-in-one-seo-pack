@@ -64,7 +64,7 @@ class PostsTerms {
 			$objects = aioseo()->core->db
 				->start( 'posts' )
 				->select( 'ID, post_type, post_title, post_name' )
-				->whereRaw( "( post_title LIKE '%{$searchQuery}%' OR post_name LIKE '%{$searchQuery}%' OR ID = '{$searchQuery}' )" )
+				->whereRaw( '( ' . self::getNameLikeCondition( 'post_title', $body['query'] ) . " OR post_name LIKE '%{$searchQuery}%' OR ID = '{$searchQuery}' )" )
 				->whereIn( 'post_type', $postTypes )
 				->whereIn( 'post_status', [ 'publish', 'draft', 'future', 'pending' ] )
 				->orderBy( 'post_title' )
@@ -86,7 +86,7 @@ class PostsTerms {
 				->start( 'terms as t' )
 				->select( 't.term_id as term_id, t.slug as slug, t.name as name, tt.taxonomy as taxonomy' )
 				->join( 'term_taxonomy as tt', 't.term_id = tt.term_id', 'INNER' )
-				->whereRaw( "( t.name LIKE '%{$searchQuery}%' OR t.slug LIKE '%{$searchQuery}%' OR t.term_id = '{$searchQuery}' )" )
+				->whereRaw( '( ' . self::getNameLikeCondition( 't.name', $body['query'] ) . " OR t.slug LIKE '%{$searchQuery}%' OR t.term_id = '{$searchQuery}' )" )
 				->whereIn( 'tt.taxonomy', $taxonomies )
 				->orderBy( 't.name' )
 				->limit( 10 )
@@ -132,6 +132,27 @@ class PostsTerms {
 			'success' => true,
 			'objects' => $parsed
 		], 200 );
+	}
+
+	/**
+	 * Returns a LIKE condition that matches the search term both raw and HTML-encoded.
+	 *
+	 * NOTE: Titles saved without `unfiltered_html` and all term names store `&` and `<` encoded.
+	 *
+	 * @since 5.0.7
+	 *
+	 * @param  string $column The column to match against.
+	 * @param  string $term   The search term.
+	 * @return string         The LIKE condition.
+	 */
+	private static function getNameLikeCondition( $column, $term ) {
+		$db         = aioseo()->core->db->db;
+		$conditions = [];
+		foreach ( array_unique( [ $term, htmlspecialchars( $term, ENT_NOQUOTES ) ] ) as $value ) {
+			$conditions[] = $db->prepare( "$column LIKE %s", '%' . $db->esc_like( $value ) . '%' );
+		}
+
+		return implode( ' OR ', $conditions );
 	}
 
 	/**
@@ -219,6 +240,7 @@ class PostsTerms {
 	 *
 	 * @since   4.0.6
 	 * @version 5.0.4 Reads page builder posts from their integration's getAnalysisContent(), if any.
+	 * @version 5.0.7 Resolves Embed blocks through oEmbed.
 	 *
 	 * @param  \WP_Post|int $post The post.
 	 * @return string             The custom field content.
@@ -226,9 +248,17 @@ class PostsTerms {
 	private static function getAnalysisContent( $post = null ) {
 		$pageBuilder = aioseo()->helpers->getPostPageBuilderName( $post->ID );
 		$integration = $pageBuilder ? ( aioseo()->standalone->pageBuilderIntegrations[ $pageBuilder ] ?? null ) : null;
-		$content     = $integration && method_exists( $integration, 'getAnalysisContent' )
-			? $integration->getAnalysisContent( $post )
-			: aioseo()->helpers->getPostContent( $post );
+		if ( $integration && method_exists( $integration, 'getAnalysisContent' ) ) {
+			$content = $integration->getAnalysisContent( $post );
+		} elseif ( $pageBuilder ) {
+			$content = aioseo()->helpers->getPostContent( $post );
+		} else {
+			// Not getPostContent(), whose per-request cache may already hold the unresolved content.
+			$content = aioseo()->helpers->theContent( aioseo()->helpers->resolveEmbedBlocks( $post->post_content ) );
+			if ( apply_filters( 'aioseo_description_include_custom_fields', true, $post ) ) {
+				$content .= aioseo()->helpers->theContent( aioseo()->helpers->getPostCustomFieldsContent( $post ) );
+			}
+		}
 
 		$analysisContent = apply_filters( 'aioseo_analysis_content', $content );
 
@@ -405,7 +435,8 @@ class PostsTerms {
 	/**
 	 * Update post settings from Post screen.
 	 *
-	 * @since 4.0.0
+	 * @since   4.0.0
+	 * @version 5.0.7 Writes the image title and alt text only when the request sends them.
 	 *
 	 * @param  \WP_REST_Request  $request The REST Request
 	 * @return \WP_REST_Response          The response.
@@ -431,13 +462,17 @@ class PostsTerms {
 
 		$aioseoPost = Models\Post::getPost( $postId );
 
-		if ( $isMedia ) {
+		// Only the fields sent are written: re-saving an unchanged title runs it through sanitize_text_field() and alters it.
+		if ( $isMedia && array_key_exists( 'imageTitle', $body ) ) {
 			wp_update_post(
 				[
 					'ID'         => $postId,
 					'post_title' => sanitize_text_field( $body['imageTitle'] ),
 				]
 			);
+		}
+
+		if ( $isMedia && array_key_exists( 'imageAltTag', $body ) ) {
 			update_post_meta( $postId, '_wp_attachment_image_alt', sanitize_text_field( $body['imageAltTag'] ) );
 		}
 
@@ -828,7 +863,8 @@ class PostsTerms {
 	 * Load post content and metadata for TruSEO batch scanning.
 	 * Returns all fields required for TruSEO analysis including focus keywords, content, titles, etc.
 	 *
-	 * @since 5.0.0
+	 * @since   5.0.0
+	 * @version 5.0.7 Added the shortcodesRendered key.
 	 *
 	 * @param  \WP_Post     $wpPost     The WordPress post.
 	 * @param  \AIOSEO\Plugin\Common\Models\Post $aioseoPost The AIOSEO post.
@@ -883,6 +919,8 @@ class PostsTerms {
 		return [
 			'postType'             => $wpPost->post_type,
 			'content'              => self::getAnalysisContent( $wpPost ),
+			// Whether do_shortcode() ran over the content, which leaves any shortcode still written in it as plain text.
+			'shortcodesRendered'   => aioseo()->options->searchAppearance->advanced->runShortcodes && ! apply_filters( 'aioseo_disable_shortcode_parsing', false ),
 			'excerpt'              => $wpPost->post_excerpt,
 			'wpTitle'              => get_the_title( $postId ),  // WordPress title (fallback)
 			// Analyze the fully-rendered meta title/description (smart tags parsed, separator and

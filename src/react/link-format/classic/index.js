@@ -389,7 +389,7 @@
 				target: inputs.openInNewTab.prop('checked') ? '_blank' : null,
 				// All in One SEO Pack - Begin
 				rel: '' !== tanfl_value ? tanfl_value : null,
-				title: '' !== inputs.title.val() ? $.trim(inputs.title.val()) : null
+				title: '' !== inputs.title.val() ? ( inputs.title.val() || '' ).trim() : null
 				// All in One SEO Pack - End
 			};
 		},
@@ -801,7 +801,7 @@
 			if (!this.visible)
 				return;
 
-			var to = this.selected ? this.selected.next('li') : $('li:not(.unselectable):first', this.element);
+			var to = this.selected ? this.selected.next('li') : $('li:not(.unselectable)', this.element).first();
 			if (to.length)
 				this.select(to);
 		},

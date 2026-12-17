@@ -1,6 +1,8 @@
 import { BLOCK_TAGS, buildTextStream, toNodeOffset } from '@/vue/plugins/tru-seo/highlighter/textStream'
 import { IGNORED_TAGS } from '@/app/tru-seo/languageProcessing/helpers/html/ignoredElements'
 
+import { shareReplacement } from '@/vue/utils/regex'
+
 import { foldNbsp } from './domDecorator'
 
 const ANALYZER_SKIPPED_SELECTOR = IGNORED_TAGS.join(',')
@@ -17,9 +19,15 @@ export const parseInert = (html) => {
 		document.implementation.createHTMLDocument('').body
 }
 
+// The `breaks` a mark's search reads: only a spelling mark is a word as the spell checker
+// tokenized it, so every other sentence is found verbatim.
+export const breaksFor = (mark, breaks) => ('spellingChecker' === mark?.analyzer ? breaks : [])
+
 // Resolves `[start, end)` ranges of a detached parse's own text stream to per-text-node rewrites.
-// Descending, so an edit never shifts the offsets of one still to come. A range crossing an
-// inline element puts the whole replacement in its first text node.
+// Descending, so an edit never shifts the offsets of one still to come. A word crossing an
+// inline element is shared over its text nodes, so `<b>R</b>ecieve` keeps its bold `R`; any other
+// replacement goes whole into the first text node, since a rewritten phrase has no piece that
+// lines up with the old formatting.
 // NOTE: returned rather than performed, so they can be applied to the parse and mapped back to
 // the source string against the same pristine offsets.
 const planStreamWrites = (root, edits) => {
@@ -37,6 +45,11 @@ const planStreamWrites = (root, edits) => {
 			continue
 		}
 
+		const covered = pieces.map(piece => Math.min(edit.end, piece.end) - Math.max(edit.start, piece.start))
+		const parts   = /\s/.test(edit.text)
+			? pieces.map((_piece, index) => (0 === index ? edit.text : ''))
+			: shareReplacement(edit.text, covered)
+
 		for (let index = pieces.length - 1; 0 <= index; index--) {
 			const piece = pieces[index]
 
@@ -44,7 +57,7 @@ const planStreamWrites = (root, edits) => {
 				node : piece.node,
 				from : toNodeOffset(piece, Math.max(edit.start, piece.start)),
 				to   : toNodeOffset(piece, Math.min(edit.end, piece.end)),
-				text : 0 === index ? edit.text : ''
+				text : parts[index]
 			})
 		}
 
@@ -395,13 +408,14 @@ const matchesEditedParse = (html, root, expected) => {
  * mismatch this falls back to serializing the parse.
  *
  * @param {string}   html The stored HTML string.
- * @param {function} plan Given the folded projection, returns `{start, end, text}` edits in it.
+ * @param {function} plan Given the folded projection and its inline-tag `breaks`
+ *                        ({@see buildTextStream}), returns `{start, end, text}` edits in it.
  * @returns {?{html: string, count: number}} The rewritten html and how many edits applied.
  */
 export const editStoredHtml = (html, plan) => {
-	const holder    = parseInert(html)
-	const projected = foldNbsp(buildTextStream(holder).text)
-	const edits     = plan(projected)
+	const holder = parseInert(html)
+	const stream = buildTextStream(holder)
+	const edits  = plan(foldNbsp(stream.text), stream.breaks)
 
 	if (!edits?.length) {
 		return null

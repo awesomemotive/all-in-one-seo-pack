@@ -64,7 +64,7 @@ export const useUrl = () => {
 		const pattern = /[^#?]*/gm
 		const matches = action.match(pattern)
 		const slug    = matches[2]
-		if (!slug || /\.\.|%2e/i.test(slug)) {
+		if (!slug || !/^[a-z0-9/-]+$/i.test(slug)) {
 			return
 		}
 
@@ -86,6 +86,8 @@ export const useUrl = () => {
 					[ `button${button}Loading` ].value = false
 				}
 			})
+			// Actions report failures through the notifications they return.
+			.catch(() => {})
 	}
 
 	const processRoute = (action) => {

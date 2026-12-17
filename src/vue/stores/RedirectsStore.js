@@ -68,9 +68,10 @@ export const useRedirectsStore = defineStore('RedirectsStore', {
 			logs      : false,
 			logs404   : false
 		},
-		protectedPaths : [],
-		path           : '',
-		addNewRedirect : {
+		protectedPaths   : [],
+		allowedProtocols : [],
+		path             : '',
+		addNewRedirect   : {
 			sourceUrls           : [],
 			targetUrl            : null,
 			redirectType         : null,

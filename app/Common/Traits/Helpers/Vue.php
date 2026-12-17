@@ -283,6 +283,8 @@ trait Vue {
 			'features'           => aioseo()->features->getFeatures(),
 			'version'            => AIOSEO_VERSION,
 			'wpVersion'          => get_bloginfo( 'version' ),
+			// The Gutenberg plugin replaces the bundled editor packages, so it decides editor features instead of WP.
+			'gutenbergVersion'   => defined( 'GUTENBERG_VERSION' ) ? GUTENBERG_VERSION : null,
 			'phpVersion'         => PHP_VERSION,
 			'helpPanel'          => aioseo()->help->getDocs(),
 			'scheduledActions'   => [
@@ -769,8 +771,9 @@ trait Vue {
 			}
 
 			foreach ( $postObjects as $post ) {
-				// Intentionally missing the translation domain to use the WordPress core translation.
-				$data = [ 'title' => $post->post_title ?: __( '(no title)' ) ]; // phpcs:ignore AIOSEO.Wp.I18n.MissingArgDomain, WordPress.WP.I18n.MissingArgDomain
+				// Decode HTML entities so post titles display correctly (WordPress stores & as &amp; for non-admin users).
+				$title = $post->post_title ?: __( '(no title)' ); // phpcs:ignore AIOSEO.Wp.I18n.MissingArgDomain, WordPress.WP.I18n.MissingArgDomain
+				$data  = [ 'title' => html_entity_decode( $title, ENT_QUOTES | ENT_HTML401, 'UTF-8' ) ];
 
 				if ( $isAlt ) {
 					$data['thumbnailUrl'] = wp_get_attachment_image_url( $post->ID, 'thumbnail' );
@@ -874,8 +877,9 @@ trait Vue {
 				}
 			}
 
-			// Set the translation data using the singular string as the index. This is how Jed expects it, even for plural strings.
-			$locale[ $entry->singular ] = $entry->translations;
+			// Jed looks entries up by their singular string, prefixed with the context when there is one.
+			$key            = empty( $entry->context ) ? $entry->singular : $entry->context . chr( 4 ) . $entry->singular;
+			$locale[ $key ] = $entry->translations;
 		}
 
 		return $locale;

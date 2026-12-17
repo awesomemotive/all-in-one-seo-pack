@@ -165,41 +165,15 @@ class Root {
 	 *
 	 * @since   4.2.1
 	 * @version 5.0.3 Homepage entry now follows {@see Helpers::shouldIncludeHomepage()}.
+	 * @version 5.0.7 Builds the entries with {@see Content::addl()}.
 	 *
 	 * @return array
 	 */
 	private function getAdditionalIndexes() {
-		$additionalPages = [];
-		if ( aioseo()->options->sitemap->general->additionalPages->enable ) {
-			$additionalPages = array_map( 'json_decode', aioseo()->options->sitemap->general->additionalPages->pages );
-			$additionalPages = array_filter( $additionalPages, function( $additionalPage ) {
-				return ! empty( $additionalPage->url );
-			} );
-		}
+		// Use the same entries, order and homepage date as the addl-sitemap files, so each index row matches its file.
+		$entries = aioseo()->sitemap->content->addl( false );
 
-		$entries = [];
-		foreach ( $additionalPages as $additionalPage ) {
-			$entries[] = [
-				'loc'        => $additionalPage->url,
-				'lastmod'    => aioseo()->sitemap->helpers->lastModifiedAdditionalPage( $additionalPage ),
-				'changefreq' => $additionalPage->frequency->value,
-				'priority'   => $additionalPage->priority->value,
-				'isTimezone' => true
-			];
-		}
-
-		if ( aioseo()->options->sitemap->general->additionalPages->enable ) {
-			$entries = apply_filters( 'aioseo_sitemap_additional_pages', $entries );
-		}
-
-		$shouldIncludeHomepage = aioseo()->sitemap->helpers->shouldIncludeHomepage();
-		if ( ! $shouldIncludeHomepage && ! count( $entries ) ) {
-			return [];
-		}
-
-		$indexes = $this->buildAdditionalIndexes( $entries, $shouldIncludeHomepage );
-
-		return $indexes;
+		return $this->buildAdditionalIndexes( $entries );
 	}
 
 	/**
@@ -224,20 +198,13 @@ class Root {
 	/**
 	 * Builds the additional pages index.
 	 *
-	 * @since 4.0.0
+	 * @since   4.0.0
+	 * @version 5.0.7 Removed the $shouldIncludeHomepage parameter; $entries already holds the homepage.
 	 *
-	 * @param  array $entries               The additional pages.
-	 * @param  bool  $shouldIncludeHomepage Whether or not the homepage should be included.
-	 * @return array                        The indexes.
+	 * @param  array $entries The additional pages sitemap entries.
+	 * @return array          The indexes.
 	 */
-	private function buildAdditionalIndexes( $entries, $shouldIncludeHomepage ) {
-		if ( $shouldIncludeHomepage ) {
-			$entries[] = [
-				'loc'     => home_url(),
-				'lastmod' => aioseo()->sitemap->helpers->lastModifiedPostTime()
-			];
-		}
-
+	private function buildAdditionalIndexes( $entries ) {
 		if ( empty( $entries ) ) {
 			return [];
 		}
@@ -250,9 +217,19 @@ class Root {
 			$chunk       = array_values( $chunks[ $i ] );
 			$indexNumber = 1 < count( $chunks ) ? $i + 1 : '';
 
+			// Compare timestamps, not strings: filtered entries can use any date format or timezone offset.
+			$chunkTimestamps = [];
+			foreach ( $chunk as $entry ) {
+				$timestamp = ! empty( $entry['lastmod'] ) ? strtotime( $entry['lastmod'] ) : false;
+				if ( $timestamp ) {
+					$chunkTimestamps[] = $timestamp;
+				}
+			}
+			$lastmod = ! empty( $chunkTimestamps ) ? aioseo()->helpers->dateTimeToIso8601( '@' . max( $chunkTimestamps ) ) : '';
+
 			$index = [
 				'loc'     => aioseo()->helpers->localizedUrl( "/addl-$filename$indexNumber.xml" ),
-				'lastmod' => ! empty( $chunk[0]['lastmod'] ) ? aioseo()->helpers->dateTimeToIso8601( $chunk[0]['lastmod'] ) : '',
+				'lastmod' => $lastmod,
 				'count'   => count( $chunks[ $i ] )
 			];
 

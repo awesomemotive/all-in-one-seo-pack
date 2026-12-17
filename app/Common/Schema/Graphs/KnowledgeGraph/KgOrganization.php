@@ -81,7 +81,8 @@ class KgOrganization extends Graphs\Graph {
 	/**
 	 * Returns the logo data.
 	 *
-	 * @since 4.0.0
+	 * @since   4.0.0
+	 * @version 5.0.7 Skips a site logo whose attachment no longer exists.
 	 *
 	 * @return array The logo data.
 	 */
@@ -91,8 +92,9 @@ class KgOrganization extends Graphs\Graph {
 			return $this->image( $logo, 'organizationLogo' );
 		}
 
-		$imageId = aioseo()->helpers->getSiteLogoId();
-		if ( $imageId ) {
+		if ( aioseo()->helpers->getSiteLogoUrl() ) {
+			$imageId = aioseo()->helpers->getSiteLogoId();
+
 			return $this->image( $imageId, 'organizationLogo' );
 		}
 

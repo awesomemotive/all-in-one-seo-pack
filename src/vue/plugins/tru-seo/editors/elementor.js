@@ -1,12 +1,12 @@
 import { isElementorEditor } from '@/vue/utils/context'
 import { normalizeWhitespaces } from '@/vue/utils/postData/helpers'
-import { ANALYZER_SKIPPED_SELECTOR, buildTextStream, escapeText } from '@/vue/plugins/tru-seo/highlighter/textStream'
+import { ANALYZER_SKIPPED_SELECTOR, buildTextStream } from '@/vue/plugins/tru-seo/highlighter/textStream'
 import { revealElementorNode } from './elementorReveal'
 import { requestPostUpdate } from '@/vue/plugins/tru-seo/spellingSuggestions'
-import { findSentenceRanges, matchCase, wordBoundaryPattern } from '@/vue/utils/regex'
+import { findSentenceRanges, wordBoundaryPattern } from '@/vue/utils/regex'
+import { replaceInStoredValue, SINGLE_QUOTES_CLASS } from '@/vue/plugins/tru-seo/highlighter/storedValueReplace'
 import {
 	normalize as normalizeQuotes,
-	SINGLE_QUOTES_ARRAY,
 	SINGLE_QUOTES_REGEX
 } from '@/app/tru-seo/languageProcessing/helpers/sanitize/quotes'
 
@@ -22,10 +22,6 @@ import {
 import { buildStructuredMarkup } from '@/vue/plugins/tru-seo/highlighter/structuredMarkup'
 
 import { editStoredBlock, editStoredHtml, parseInert } from './storedHtmlEdit'
-
-// One regex class matching every single-quote codepoint. None of its members is
-// regex-special, so it can splice into an escapeRegex'd pattern as-is.
-const SINGLE_QUOTES_CLASS = `[${SINGLE_QUOTES_ARRAY.join('')}]`
 
 /**
  * Gets the open Elementor document's root element, inside the preview iframe.
@@ -145,6 +141,7 @@ const toContentUnit = (node) => {
 		// Same projection the analysis measures against elsewhere.
 		html          : normalizeWhitespaces(stream.text),
 		skipped       : stream.skipped,
+		breaks        : stream.breaks,
 		// Every opt-in unit is writable: `data-elementor-setting-key` names the very setting a write
 		// targets, so paint and write share one coordinate space. V4's legacy tier reuses these units,
 		// so narrowing this switches off both tiers.
@@ -754,68 +751,6 @@ const suspendMarks = (marks, suspended) => {
 		decorationDiagnostics.byReason['pen-open'] = (decorationDiagnostics.byReason['pen-open'] || 0) + 1
 		suspended?.add(mark)
 	}
-}
-
-// Regions of a stored setting value that are markup rather than prose. The classic adapter
-// rewrites text nodes and the block adapter works in rich-text space, so neither can reach
-// a tag, a shortcode argument or an entity; here the value is a raw string, so the same
-// exclusion has to be explicit or a misspelled slug inside an href gets rewritten too.
-const markupPattern = /<!--[\s\S]*?-->|<\/?[a-zA-Z][^>]*>|\[[^\]]*\]|&[a-zA-Z#][0-9a-zA-Z]*;/g
-
-const getMarkupRanges = (value) => {
-	const ranges = []
-	let match
-
-	markupPattern.lastIndex = 0
-	while (null !== (match = markupPattern.exec(value))) {
-		ranges.push([ match.index, match.index + match[0].length ])
-	}
-
-	return ranges
-}
-
-// Null means the word is not in this stored value at all, keeping a miss distinguishable
-// from a replacement that produced an identical string. `count` is how many of its
-// occurrences were actually replaced, so a caller can total it against how many the
-// stored value could ever have had — a single write can carry more than one fix.
-const replaceInStoredValue = (value, word, replacement) => {
-	// wordBoundaryPattern('') matches at every boundary with zero length, and exec() with `g`
-	// never advances lastIndex past a zero-length match — the loop below would spin forever
-	// rather than fail. Callers guard this too; a hang is too costly to leave to them.
-	if (!word) {
-		return null
-	}
-
-	// The flagged word comes from RENDERED text and the value searched is STORED: wptexturize can turn
-	// U+0027 into U+2019 (or the user typed the curly one), so each single quote becomes a class
-	// matching all of them. Other texturize rewrites (`--`, `...`) change length and are not folded
-	// ({@see foldQuoteClasses}), so a word carrying one misses. Safe on the whole pattern — the
-	// boundary lookarounds hold no quotes.
-	const ranges    = getMarkupRanges(value)
-	const pattern   = wordBoundaryPattern(word).replace(SINGLE_QUOTES_REGEX, SINGLE_QUOTES_CLASS)
-	const wordRegex = new RegExp(pattern, 'gu')
-	let result      = '',
-		cursor      = 0,
-		count       = 0,
-		match
-
-	while (null !== (match = wordRegex.exec(value))) {
-		const start = match.index
-		const end   = start + match[0].length
-
-		if (ranges.some(([ from, to ]) => start < to && end > from)) {
-			continue
-		}
-
-		// match[0], not `word`: the quote class above lets the needle match a texturized
-		// stored value, so the matched text is what is actually being replaced. Escaped because
-		// the stored value is markup and the suggestion is text.
-		result += value.slice(cursor, start) + escapeText(matchCase(match[0], replacement))
-		cursor  = end
-		count++
-	}
-
-	return count ? { text: result + value.slice(cursor), count } : null
 }
 
 /**
@@ -1536,7 +1471,8 @@ export default {
 						rendered  : foldNbsp(stream.text),
 						projected : unit.html,
 						marks     : unitMarks,
-						skipped   : stream.skipped
+						skipped   : stream.skipped,
+						breaks    : stream.breaks
 					})
 
 					// Through refuseOne rather than spread straight in, so the aligner's own
