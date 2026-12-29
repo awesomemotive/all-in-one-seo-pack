@@ -1855,7 +1855,7 @@ class Post extends Model {
 			}
 		}
 
-		return $data;
+		return self::sanitizeStrings( $data );
 	}
 
 	/**
@@ -1886,6 +1886,6 @@ class Post extends Model {
 			}
 		}
 
-		return $data;
+		return self::sanitizeStrings( $data );
 	}
 }
