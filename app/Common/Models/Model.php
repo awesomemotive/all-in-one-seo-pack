@@ -161,13 +161,13 @@ class Model implements \JsonSerializable {
 			$this->applyKeys( $var );
 
 			if ( $this->exists() ) {
-				return true;
+				return;
 			}
 
-			return false;
+			return;
 		}
 
-		return $this->loadData( $var );
+		$this->loadData( $var );
 	}
 
 	/**
