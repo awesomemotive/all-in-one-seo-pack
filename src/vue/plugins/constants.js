@@ -129,6 +129,7 @@ export const CURRENCY_LIST = [
 	{ symbol: 'MTn', label: 'Mozambican Metical', value: 'MZN' },
 	{ symbol: 'MMK', label: 'Myanma Kyat', value: 'MMK' },
 	{ symbol: 'N$', label: 'Namibian Dollar', value: 'NAD' },
+	{ symbol: 'XNO', label: 'Nano', value: 'XNO' },
 	{ symbol: 'NPRs', label: 'Nepalese Rupee', value: 'NPR' },
 	{ symbol: 'NT$', label: 'New Taiwan Dollar', value: 'TWD' },
 	{ symbol: 'NZ$', label: 'New Zealand Dollar', value: 'NZD' },
